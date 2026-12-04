@@ -10,9 +10,13 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+
+import top.niunaijun.blackbox.core.GmsCore;
 
 public class MainActivity extends Activity {
     private static final String TAG = "APPS";
@@ -73,6 +77,15 @@ public class MainActivity extends Activity {
         List<ResolveInfo> resolved = packageManager.queryIntentActivities(launcherIntent, 0);
         List<AppEntry> result = new ArrayList<>();
         HashSet<String> seen = new HashSet<>();
+        Map<String, ApplicationInfo> installedMap = new HashMap<>();
+
+        try {
+            for (ApplicationInfo installedInfo : packageManager.getInstalledApplications(0)) {
+                installedMap.put(installedInfo.packageName, installedInfo);
+            }
+        } catch (Throwable ignored) {
+            // Fall back to no split info if the installed-apps query fails.
+        }
 
         for (ResolveInfo resolveInfo : resolved) {
             if (resolveInfo.activityInfo == null || resolveInfo.activityInfo.applicationInfo == null) {
@@ -89,7 +102,17 @@ public class MainActivity extends Activity {
 
             CharSequence loadedLabel = resolveInfo.loadLabel(packageManager);
             String label = loadedLabel == null ? packageName : loadedLabel.toString();
-            result.add(new AppEntry(label, packageName));
+
+            if (GmsCore.isGoogleAppOrService(packageName)) {
+                BoltzLog.i(TAG, "Skipping Google app package=" + packageName);
+                continue;
+            }
+
+            ApplicationInfo installedInfo = installedMap.get(packageName);
+            boolean split = installedInfo != null && installedInfo.splitSourceDirs != null
+                    && installedInfo.splitSourceDirs.length > 0;
+
+            result.add(new AppEntry(label, packageName, split));
         }
 
         result.sort((left, right) ->

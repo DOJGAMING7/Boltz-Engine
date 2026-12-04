@@ -1,9 +1,14 @@
 package com.boltz.engine;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 
+import java.io.File;
+import java.io.FileWriter;
+
 import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration;
 
 /**
@@ -14,6 +19,55 @@ import top.niunaijun.blackbox.app.configuration.ClientConfiguration;
  */
 public class BoltzApp extends Application {
     private static final String TAG = "INIT";
+    private static final String GUEST_TAG = "GUEST";
+
+    private final AppLifecycleCallback guestLifecycleCallback = new AppLifecycleCallback() {
+        @Override
+        public void beforeMainApplicationAttach(Application app, Context context) {
+            BoltzLog.i(GUEST_TAG, "beforeMainApplicationAttach pkg=" + (app == null ? "null" : app.getPackageName()));
+        }
+
+        @Override
+        public void afterMainApplicationAttach(Application app, Context context) {
+            BoltzLog.i(GUEST_TAG, "afterMainApplicationAttach pkg=" + (app == null ? "null" : app.getPackageName()));
+        }
+
+        @Override
+        public void beforeCreateApplication(String packageName, String processName, Context context, int userId) {
+            BoltzLog.i(GUEST_TAG, "beforeCreateApplication pkg=" + packageName);
+        }
+
+        @Override
+        public void beforeApplicationOnCreate(String packageName, String processName, Application application, int userId) {
+            BoltzLog.i(GUEST_TAG, "beforeApplicationOnCreate pkg=" + packageName);
+        }
+
+        @Override
+        public void afterApplicationOnCreate(String packageName, String processName, Application application, int userId) {
+            BoltzLog.i(GUEST_TAG, "afterApplicationOnCreate pkg=" + packageName);
+            try {
+                String hostPkg = BlackBoxCore.getHostPkg();
+                if (hostPkg == null || !hostPkg.equals(packageName)) {
+                    guestContext = application != null ? application : getApplicationContext();
+                    installGuestCrashHandler(packageName);
+                }
+            } catch (Throwable error) {
+                BoltzLog.e(GUEST_TAG, "afterApplicationOnCreate host check failed", error);
+            }
+        }
+
+        @Override
+        public void beforeMainActivityOnCreate(Activity activity) {
+            BoltzLog.i(GUEST_TAG, "beforeMainActivityOnCreate act=" + (activity == null ? "null" : activity.getClass().getName()));
+        }
+
+        @Override
+        public void afterMainActivityOnCreate(Activity activity) {
+            BoltzLog.i(GUEST_TAG, "afterMainActivityOnCreate act=" + (activity == null ? "null" : activity.getClass().getName()));
+        }
+    };
+
+    private Context guestContext;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -58,6 +112,49 @@ public class BoltzApp extends Application {
         } catch (Throwable error) {
             BoltzLog.e(TAG, "BlackBox doCreate failed", error);
         }
+
+        try {
+            BlackBoxCore.get().addAppLifecycleCallback(guestLifecycleCallback);
+            BoltzLog.i(TAG, "guest lifecycle callback registered");
+        } catch (Throwable error) {
+            BoltzLog.e(TAG, "guest lifecycle callback failed", error);
+        }
+    }
+
+    private void installGuestCrashHandler(final String packageName) {
+        final Thread.UncaughtExceptionHandler current = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread thread, Throwable throwable) {
+                try {
+                    if (guestContext != null) {
+                        File crashDir = new File(guestContext.getFilesDir(), "crash_logs");
+                        if (!crashDir.exists() && !crashDir.mkdirs()) {
+                            // Ignore directory creation failures.
+                        }
+                        File crashFile = new File(crashDir,
+                                "boltz_guest_" + packageName + "_" + System.currentTimeMillis() + ".log");
+                        try (FileWriter writer = new FileWriter(crashFile)) {
+                            writer.write("=== BOLTZ GUEST CRASH ===\n");
+                            writer.write("Timestamp: " + new java.util.Date() + "\n");
+                            writer.write("Package: " + packageName + "\n");
+                            writer.write("Thread: " + thread.getName() + "\n");
+                            writer.write("Error: " + (throwable == null ? "unknown" : throwable.getMessage()) + "\n");
+                            writer.write("=== STACK TRACE ===\n");
+                            writer.write(throwable == null ? "" : throwable.toString());
+                            writer.write("\n=== END ===\n");
+                        }
+                    }
+                    BoltzLog.e(GUEST_TAG, "Crash in thread " + thread.getName() + " pkg=" + packageName, throwable);
+                } catch (Throwable ignored) {
+                    // Never crash while crashing.
+                } finally {
+                    if (current != null) {
+                        current.uncaughtException(thread, throwable);
+                    }
+                }
+            }
+        });
     }
 
     private static final class BoltzClientConfiguration extends ClientConfiguration {

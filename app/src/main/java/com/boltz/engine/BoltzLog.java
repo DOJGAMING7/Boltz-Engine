@@ -62,6 +62,42 @@ public final class BoltzLog {
         }
     }
 
+    public static String readDirectory(Context context, String dirName) {
+        File dir = new File(context.getFilesDir(), dirName);
+        if (dir == null || !dir.exists()) {
+            return "";
+        }
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        for (File file : files) {
+            if (file == null || file.isDirectory()) {
+                continue;
+            }
+            result.append("=== ").append(file.getName()).append(" ===\n");
+            String content = readFile(file);
+            result.append(content == null ? "(could not read)" : content);
+            result.append('\n');
+        }
+        return result.toString();
+    }
+
+    private static String readFile(File file) {
+        StringBuilder result = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file)))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                result.append(line).append('\n');
+            }
+        } catch (Throwable error) {
+            return "(could not read crash log: " + error.getMessage() + ")";
+        }
+        return result.length() == 0 ? "(empty crash log)" : result.toString();
+    }
+
     public static void i(String tag, String message) {
         write("I", tag, message, null);
     }

@@ -28,7 +28,9 @@ public final class AppListAdapter extends ArrayAdapter<AppEntry> {
         TextView packageName = convertView.findViewById(R.id.app_package);
 
         label.setText(app == null ? "" : app.label);
-        packageName.setText(app == null ? "" : app.packageName);
+        packageName.setText(app == null || app.packageName == null
+                ? ""
+                : app.packageName + (app.split ? " SPLIT" : ""));
         return convertView;
     }
 }

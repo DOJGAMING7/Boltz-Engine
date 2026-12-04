@@ -6,6 +6,8 @@ import android.os.Bundle;
 import android.widget.Button;
 import android.widget.TextView;
 
+import top.niunaijun.blackbox.BlackBoxCore;
+
 public class LogsActivity extends Activity {
     private TextView logText;
 
@@ -18,6 +20,7 @@ public class LogsActivity extends Activity {
         Button share = findViewById(R.id.btn_share_log);
         Button clear = findViewById(R.id.btn_clear_log);
         Button close = findViewById(R.id.btn_close_log);
+        Button installGms = findViewById(R.id.btn_install_gms);
 
         loadLog();
 
@@ -34,10 +37,29 @@ public class LogsActivity extends Activity {
             loadLog();
         });
 
+        installGms.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View view) {
+                BoltzBackend.installGms(new BoltzBackend.Callback() {
+                    @Override
+                    public void onResult(boolean success, String message) {
+                        BoltzLog.i("GMS", "user installGms result success=" + success + " " + message);
+                        loadLog();
+                    }
+                });
+            }
+        });
+
         close.setOnClickListener(view -> finish());
     }
 
     private void loadLog() {
-        logText.setText(BoltzLog.readAll(this));
+        StringBuilder content = new StringBuilder(BoltzLog.readAll(this));
+        String crashLogs = BoltzLog.readDirectory(BlackBoxCore.getContext(), "crash_logs");
+        if (crashLogs != null && !crashLogs.isEmpty()) {
+            content.append("\n=== BOLTZ CRASH LOGS DIRECTORY ===\n");
+            content.append(crashLogs);
+        }
+        logText.setText(content.toString());
     }
 }

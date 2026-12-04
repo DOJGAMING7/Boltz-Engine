@@ -70,6 +70,43 @@ public final class BoltzBackend {
         });
     }
 
+    public static void installGms(final Callback callback) {
+        EXECUTOR.execute(() -> {
+            boolean supported = false;
+            boolean ok = false;
+            String message;
+
+            try {
+                supported = BlackBoxCore.get().isSupportGms();
+                BoltzLog.i("GMS", "support=" + supported);
+            } catch (Throwable error) {
+                BoltzLog.e("GMS", "isSupportGms failed", error);
+            }
+
+            if (!supported) {
+                message = "Google Play Services is not supported on this device.";
+                post(callback, false, message);
+                return;
+            }
+
+            try {
+                InstallResult result = BlackBoxCore.get().installGms(USER_ID);
+                ok = result != null && result.success;
+                String detail = result == null ? "null result" : result.msg;
+                BoltzLog.i("GMS", "success=" + ok + " msg=" + detail);
+                message = ok
+                        ? "GMS install requested: " + (detail == null ? "unknown" : detail)
+                        : "GMS install failed: " + (detail == null ? "unknown error" : detail);
+            } catch (Throwable error) {
+                BoltzLog.e("GMS", "installGms failed", error);
+                ok = false;
+                message = "GMS install failed: " + error.getMessage();
+            }
+
+            post(callback, ok, message);
+        });
+    }
+
     private static void post(Callback callback, boolean success, String message) {
         if (callback == null) {
             return;
