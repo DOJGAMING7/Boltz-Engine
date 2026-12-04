@@ -64,8 +64,44 @@ public class BoltzApp extends Application {
         @Override
         public void afterMainActivityOnCreate(Activity activity) {
             BoltzLog.i(GUEST_TAG, "afterMainActivityOnCreate act=" + (activity == null ? "null" : activity.getClass().getName()));
+            attachFloatingIcon(activity);
+        }
+
+        @Override
+        public void onActivityResumed(Activity activity) {
+            attachFloatingIcon(activity);
+        }
+
+        @Override
+        public void onActivityDestroyed(Activity activity) {
+            GuestFloatingIcon existing = floatingIcons.remove(activity);
+            if (existing != null) {
+                existing.remove();
+            }
         }
     };
+
+    private final java.util.Map<Activity, GuestFloatingIcon> floatingIcons = new java.util.HashMap<>();
+
+    private void attachFloatingIcon(Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        try {
+            String hostPkg = BlackBoxCore.getHostPkg();
+            if (hostPkg != null && hostPkg.equals(activity.getPackageName())) {
+                // Never draw the icon on the Boltz host's own screen.
+                return;
+            }
+            if (floatingIcons.containsKey(activity)) {
+                return;
+            }
+            floatingIcons.put(activity, new GuestFloatingIcon(activity));
+            BoltzLog.i("FLOAT", "attached to " + activity.getClass().getName());
+        } catch (Throwable error) {
+            BoltzLog.e("FLOAT", "attach failed", error);
+        }
+    }
 
     private Context guestContext;
 

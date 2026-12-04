@@ -81,6 +81,23 @@ public final class BoltzBackend {
         });
     }
 
+    /**
+     * Captures the current guest process memory/status and writes it as a
+     * separate MEMORY log entry. Safe to call from the floating icon menu.
+     */
+    public static void captureGuestMemory() {
+        EXECUTOR.execute(() -> {
+            try {
+                int guestPid = BlackBoxCore.getAppPid();
+                String pkg = BlackBoxCore.getAppPackageName();
+                String procStatus = readProcessStatus(guestPid);
+                BoltzLog.i("MEMORY", "snapshot app=" + pkg + " pid=" + guestPid + " procStatus=" + procStatus);
+            } catch (Throwable error) {
+                BoltzLog.e("MEMORY", "snapshot failed", error);
+            }
+        });
+    }
+
     public static void installGms(final Callback callback) {
         EXECUTOR.execute(() -> {
             boolean supported = false;
