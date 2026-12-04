@@ -50,13 +50,13 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             List<AppEntry> loaded = queryLaunchableApps();
-            BoltzLog.i(TAG, "Found " + loaded.size() + " launchable user apps");
+            BoltzLog.i(TAG, "Found " + loaded.size() + " launchable apps");
             runOnUiThread(() -> {
                 apps.clear();
                 apps.addAll(loaded);
                 adapter.notifyDataSetChanged();
                 if (loaded.isEmpty()) {
-                    status.setText("No user apps found. Tap REFRESH.");
+                    status.setText("No launchable apps found. Tap REFRESH.");
                 } else {
                     status.setText(loaded.size() + " apps. Tap one to import + open.");
                 }
@@ -84,12 +84,6 @@ public class MainActivity extends Activity {
             if (packageName == null
                     || packageName.equals(getPackageName())
                     || !seen.add(packageName)) {
-                continue;
-            }
-
-            boolean systemApp = (applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0
-                    && (applicationInfo.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
-            if (systemApp) {
                 continue;
             }
 
