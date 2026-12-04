@@ -1,0 +1,43 @@
+package com.boltz.engine;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.widget.Button;
+import android.widget.TextView;
+
+public class LogsActivity extends Activity {
+    private TextView logText;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_logs);
+
+        logText = findViewById(R.id.log_text);
+        Button share = findViewById(R.id.btn_share_log);
+        Button clear = findViewById(R.id.btn_clear_log);
+        Button close = findViewById(R.id.btn_close_log);
+
+        loadLog();
+
+        share.setOnClickListener(view -> {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Boltz Engine logs");
+            send.putExtra(Intent.EXTRA_TEXT, logText.getText().toString());
+            startActivity(Intent.createChooser(send, "Share Boltz logs"));
+        });
+
+        clear.setOnClickListener(view -> {
+            BoltzLog.clear(this);
+            loadLog();
+        });
+
+        close.setOnClickListener(view -> finish());
+    }
+
+    private void loadLog() {
+        logText.setText(BoltzLog.readAll(this));
+    }
+}

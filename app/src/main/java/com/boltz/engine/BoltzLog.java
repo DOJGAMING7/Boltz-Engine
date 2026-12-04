@@ -3,8 +3,11 @@ package com.boltz.engine;
 import android.content.Context;
 import android.util.Log;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileWriter;
+import java.io.InputStreamReader;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -26,6 +29,35 @@ public final class BoltzLog {
         synchronized (LOCK) {
             if (logFile == null) {
                 logFile = new File(context.getFilesDir(), "boltz.log");
+            }
+        }
+    }
+
+    public static String readAll(Context context) {
+        init(context);
+        synchronized (LOCK) {
+            if (logFile == null || !logFile.exists()) {
+                return "No logs yet.";
+            }
+            StringBuilder result = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(logFile)))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    result.append(line).append('\n');
+                }
+            } catch (Throwable error) {
+                return "Could not read log: " + error.getMessage();
+            }
+            return result.length() == 0 ? "No logs yet." : result.toString();
+        }
+    }
+
+    public static void clear(Context context) {
+        init(context);
+        synchronized (LOCK) {
+            if (logFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                logFile.delete();
             }
         }
     }

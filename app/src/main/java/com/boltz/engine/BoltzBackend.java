@@ -1,0 +1,81 @@
+package com.boltz.engine;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.entity.pm.InstallResult;
+
+/**
+ * Backend bridge for importing an already-installed phone app into BlackBox
+ * and launching it inside the VM. No visible VM controls are exposed here.
+ */
+public final class BoltzBackend {
+    public static final int USER_ID = 0;
+
+    private static final String IMPORT_TAG = "IMPORT";
+    private static final String LAUNCH_TAG = "LAUNCH";
+
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private BoltzBackend() {
+    }
+
+    public interface Callback {
+        void onResult(boolean success, String message);
+    }
+
+    public static void openInstalledApp(AppEntry app, Callback callback) {
+        EXECUTOR.execute(() -> {
+            boolean success = false;
+            String message;
+
+            try {
+                BlackBoxCore core = BlackBoxCore.get();
+                boolean alreadyImported = core.isInstalled(app.packageName, USER_ID);
+                BoltzLog.i(IMPORT_TAG, "package=" + app.packageName + " alreadyImported=" + alreadyImported);
+
+                if (!alreadyImported) {
+                    InstallResult result = core.installPackageAsUser(app.packageName, USER_ID);
+                    boolean importSuccess = result != null && result.success;
+                    String detail = result == null ? "null result" : result.msg;
+                    BoltzLog.i(IMPORT_TAG, "package=" + app.packageName
+                            + " success=" + importSuccess
+                            + " resultPackage=" + (result == null ? "null" : result.packageName)
+                            + " msg=" + detail);
+
+                    if (!importSuccess) {
+                        message = "Import failed: " + (detail == null ? "unknown error" : detail);
+                        post(callback, false, message);
+                        return;
+                    }
+                }
+
+                success = core.launchApk(app.packageName, USER_ID);
+                message = success
+                        ? "Launch requested: " + app.label
+                        : "Launch failed: " + app.packageName;
+                BoltzLog.i(LAUNCH_TAG, "package=" + app.packageName + " success=" + success);
+            } catch (Throwable error) {
+                BoltzLog.e(LAUNCH_TAG, "Open failed for " + app.packageName, error);
+                success = false;
+                message = "Open failed: " + error.getMessage();
+            }
+
+            post(callback, success, message);
+        });
+    }
+
+    private static void post(Callback callback, boolean success, String message) {
+        if (callback == null) {
+            return;
+        }
+        final boolean finalSuccess = success;
+        final String finalMessage = message;
+        MAIN.post(() -> callback.onResult(finalSuccess, finalMessage));
+    }
+}
