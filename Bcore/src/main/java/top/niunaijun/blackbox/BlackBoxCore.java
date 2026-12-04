@@ -128,6 +128,7 @@ public class BlackBoxCore extends ClientConfiguration {
     private int mCurrentAppUid = -1;
     private String mCurrentAppPackage = null;
     private boolean mIsSandboxedEnvironment = false;
+    private final Map<String, String[]> mSplitSourceDirs = new HashMap<>();
 
     public static BlackBoxCore get() {
         return sBlackBoxCore;
@@ -143,6 +144,14 @@ public class BlackBoxCore extends ClientConfiguration {
 
     public static String getHostPkg() {
         return get().getHostPackageName();
+    }
+
+    public String[] getSplitSourceDirs(String packageName) {
+        return mSplitSourceDirs.get(packageName);
+    }
+
+    public void setSplitSourceDirs(String packageName, String[] splitSourceDirs) {
+        mSplitSourceDirs.put(packageName, splitSourceDirs);
     }
 
     public static int getHostUid() {
@@ -1142,7 +1151,12 @@ public class BlackBoxCore extends ClientConfiguration {
             }
             
             PackageInfo packageInfo = getPackageManager().getPackageInfo(packageName, 0);
-            return getBPackageManager().installPackageAsUser(packageInfo.applicationInfo.sourceDir, InstallOption.installBySystem(), userId);
+            ApplicationInfo applicationInfo = packageInfo.applicationInfo;
+            String[] splitSourceDirs = applicationInfo != null ? applicationInfo.splitSourceDirs : null;
+            if (splitSourceDirs != null) {
+                setSplitSourceDirs(packageName, splitSourceDirs);
+            }
+            return getBPackageManager().installPackageAsUser(applicationInfo.sourceDir, InstallOption.installBySystem(), userId);
         } catch (PackageManager.NameNotFoundException e) {
             e.printStackTrace();
             return new InstallResult().installError(e.getMessage());

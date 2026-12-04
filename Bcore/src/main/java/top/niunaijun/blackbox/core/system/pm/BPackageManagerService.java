@@ -282,7 +282,18 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             ps = mPackages.get(packageName);
         }
         if (ps != null) {
-            return PackageManagerCompat.generatePackageInfo(ps, flags, ps.readUserState(userId), userId);
+            PackageInfo packageInfo = PackageManagerCompat.generatePackageInfo(ps, flags, ps.readUserState(userId), userId);
+            if (packageInfo != null) {
+                String[] storedSplitSourceDirs = BlackBoxCore.get().getSplitSourceDirs(packageName);
+                if ((packageInfo.applicationInfo == null
+                        || packageInfo.applicationInfo.splitSourceDirs == null
+                        || packageInfo.applicationInfo.splitSourceDirs.length == 0)
+                        && storedSplitSourceDirs != null
+                        && storedSplitSourceDirs.length > 0) {
+                    packageInfo.applicationInfo.splitSourceDirs = storedSplitSourceDirs.clone();
+                }
+            }
+            return packageInfo;
         }
         return null;
     }

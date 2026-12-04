@@ -636,6 +636,16 @@ public class BActivityThread extends IBActivityThread.Stub {
             
             String sourceDir = appInfo.sourceDir;
             if (sourceDir != null) {
+                String[] splitSourceDirs = appInfo.splitSourceDirs;
+                if ((splitSourceDirs == null || splitSourceDirs.length == 0)) {
+                    String pkg = BlackBoxCore.getAppPackageName();
+                    if (pkg != null) {
+                        splitSourceDirs = BlackBoxCore.get().getSplitSourceDirs(pkg);
+                    }
+                }
+                if (splitSourceDirs != null && splitSourceDirs.length > 1) {
+                    return new dalvik.system.PathClassLoader(sourceDir, splitSourceDirs[0], ClassLoader.getSystemClassLoader());
+                }
                 return new dalvik.system.PathClassLoader(sourceDir, ClassLoader.getSystemClassLoader());
             }
             
