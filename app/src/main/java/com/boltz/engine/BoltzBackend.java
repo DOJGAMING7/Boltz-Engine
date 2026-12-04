@@ -3,6 +3,11 @@ package com.boltz.engine;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -60,6 +65,12 @@ public final class BoltzBackend {
                         ? "Launch requested: " + app.label
                         : "Launch failed: " + app.packageName;
                 BoltzLog.i(LAUNCH_TAG, "package=" + app.packageName + " success=" + success);
+
+                if (success) {
+                    int guestPid = BlackBoxCore.getAppPid();
+                    String procStatus = readProcessStatus(guestPid);
+                    BoltzLog.i("MEMORY", "app=" + app.packageName + " pid=" + guestPid + " procStatus=" + procStatus);
+                }
             } catch (Throwable error) {
                 BoltzLog.e(LAUNCH_TAG, "Open failed for " + app.packageName, error);
                 success = false;
@@ -105,6 +116,29 @@ public final class BoltzBackend {
 
             post(callback, ok, message);
         });
+    }
+
+    private static String readProcessStatus(int pid) {
+        if (pid <= 0) {
+            return "pid_unavailable";
+        }
+        File statusFile = new File("/proc/" + pid + "/status");
+        if (!statusFile.exists()) {
+            return "status_unavailable";
+        }
+        StringBuilder result = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(statusFile)))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("Vm") || line.startsWith("Threads")) {
+                    result.append(line).append('\n');
+                }
+            }
+        } catch (Throwable error) {
+            return "read_failed:" + error.getMessage();
+        }
+        return result.length() == 0 ? "empty" : result.toString();
     }
 
     private static void post(Callback callback, boolean success, String message) {
