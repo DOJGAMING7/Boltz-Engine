@@ -1,6 +1,7 @@
 package com.boltz.engine;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -11,11 +12,17 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
 import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.entity.am.RunningAppProcessInfo;
 
 public class LogsActivity extends Activity {
     private TextView logText;
@@ -29,11 +36,20 @@ public class LogsActivity extends Activity {
 
     private final Handler liveHandler = new Handler(Looper.getMainLooper());
     private int liveTick;
+
+    private volatile boolean liveQueryRunning;
+    private volatile boolean liveGuestKnown;
+    private volatile boolean liveGuestRunning;
+    private volatile String liveGuestPackage = "";
+    private volatile int liveGuestPid = -1;
+    private volatile String liveGuestMemory = "-";
+
     private final Runnable liveRunnable = new Runnable() {
         @Override
         public void run() {
             updateRawStatus();
             updateLiveStatus();
+            refreshLiveGuestStateAsync();
             liveTick++;
             if (liveTick % 5 == 0) {
                 loadLogTexts();
@@ -137,17 +153,158 @@ public class LogsActivity extends Activity {
 
     private void updateLiveStatus() {
         boolean enabled = BoltzSettings.isBgCaptureEnabled(this);
-        long lastRun = BoltzSettings.getLastBgRunTs(this);
-        setDot(liveDot, enabled ? Color.parseColor("#22C55E") : Color.parseColor("#888888"));
-        liveTitle.setText(enabled ? "Live background capture ON" : "Live background capture OFF");
+        long lastBgRun = BoltzSettings.getLastBgRunTs(this);
+        long lastStateTs = BoltzSettings.getLastStateTs(this);
+        long lastCapture = Math.max(lastBgRun, lastStateTs);
+
+        String app = liveGuestPackage;
+        if (isBlank(app)) {
+            app = BoltzSettings.getLastBgRunPackage(this);
+        }
+        if (isBlank(app)) {
+            String lastStatePkg = BoltzSettings.getLastStatePackage(this);
+            if (!isBlank(lastStatePkg) && !lastStatePkg.equals(getPackageName())) {
+                app = lastStatePkg;
+            }
+        }
+
+        int pid = liveGuestPid;
+        if (pid <= 0) {
+            pid = BoltzSettings.getLastBgRunPid(this);
+        }
+        if (pid <= 0) {
+            int lastStatePid = BoltzSettings.getLastStatePid(this);
+            if (!isBlank(BoltzSettings.getLastStatePackage(this))
+                    && !BoltzSettings.getLastStatePackage(this).equals(getPackageName())) {
+                pid = lastStatePid;
+            }
+        }
+
+        String state;
+        String title;
+        int dotColor;
+        if (!liveGuestKnown) {
+            state = "CHECKING...";
+            title = enabled ? "LIVE — CHECKING GUEST" : "LIVE — BACKGROUND OFF";
+            dotColor = enabled ? Color.parseColor("#EAB308") : Color.parseColor("#888888");
+        } else if (liveGuestRunning) {
+            state = "RUNNING";
+            title = "LIVE — RUNNING";
+            dotColor = Color.parseColor("#22C55E");
+        } else {
+            state = "NOT RUNNING";
+            title = enabled ? "LIVE — WAITING FOR GUEST" : "LIVE — BACKGROUND OFF";
+            dotColor = enabled ? Color.parseColor("#EAB308") : Color.parseColor("#888888");
+        }
+        setDot(liveDot, dotColor);
+        liveTitle.setText(title);
 
         long logSize = BoltzLog.getLogSize(this);
         StringBuilder details = new StringBuilder();
-        details.append("Last background run: ").append(formatTime(lastRun)).append('\n');
-        details.append("Interval: 30s").append('\n');
-        details.append("Auto-refresh: while LOGS is open").append('\n');
-        details.append("Log size: ").append(logSize / 1024).append(" KB");
+        details.append("App: ").append(isBlank(app) ? "-" : app).append('\n');
+        details.append("State: ").append(state).append('\n');
+        details.append("PID: ").append(pid > 0 ? String.valueOf(pid) : "-").append('\n');
+        details.append("Memory: ").append(isBlank(liveGuestMemory) ? "-" : liveGuestMemory).append('\n');
+        details.append("Last capture: ").append(formatTime(lastCapture)).append('\n');
+        details.append("Background: ").append(enabled ? "ON (30s)" : "OFF")
+                .append("  •  Log: ").append(logSize / 1024).append(" KB");
         liveDetails.setText(details.toString());
+    }
+
+    private void refreshLiveGuestStateAsync() {
+        if (liveQueryRunning) {
+            return;
+        }
+        liveQueryRunning = true;
+        new Thread(() -> {
+            String candidate = "";
+            boolean running = false;
+            int pid = -1;
+            String memory = "-";
+            try {
+                candidate = BoltzSettings.getLastBgRunPackage(this);
+                if (isBlank(candidate)) {
+                    String lastStatePkg = BoltzSettings.getLastStatePackage(this);
+                    if (!isBlank(lastStatePkg) && !lastStatePkg.equals(getPackageName())) {
+                        candidate = lastStatePkg;
+                    }
+                }
+                if (isBlank(candidate)) {
+                    for (AppEntry entry : AddedAppsStore.load(this)) {
+                        if (entry != null && !isBlank(entry.packageName)
+                                && !entry.packageName.equals(getPackageName())) {
+                            candidate = entry.packageName;
+                            break;
+                        }
+                    }
+                }
+
+                if (!isBlank(candidate)) {
+                    try {
+                        RunningAppProcessInfo info = BlackBoxCore.getBActivityManager()
+                                .getRunningAppProcesses(candidate, 0);
+                        if (info != null && info.mAppProcessInfoList != null) {
+                            for (ActivityManager.RunningAppProcessInfo proc : info.mAppProcessInfoList) {
+                                if (proc != null && proc.pid > 0) {
+                                    running = true;
+                                    pid = proc.pid;
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                        // Binder may be unavailable from this process; state
+                        // simply stays NOT RUNNING/UNKNOWN below.
+                    }
+                }
+                if (running) {
+                    memory = readProcInfo(pid);
+                }
+            } catch (Throwable ignored) {
+                running = false;
+                pid = -1;
+                memory = "-";
+            }
+            final String finalCandidate = candidate;
+            final boolean finalRunning = running;
+            final int finalPid = pid;
+            final String finalMemory = memory;
+            liveGuestPackage = finalCandidate;
+            liveGuestPid = finalPid;
+            liveGuestRunning = finalRunning;
+            liveGuestKnown = true;
+            liveGuestMemory = finalMemory;
+            liveQueryRunning = false;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    updateLiveStatus();
+                }
+            });
+        }, "boltz-live-guest").start();
+    }
+
+    private static String readProcInfo(int pid) {
+        if (pid <= 0) {
+            return "-";
+        }
+        StringBuilder result = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream(new File("/proc/" + pid + "/status")),
+                StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("VmRSS:") || line.startsWith("VmSize:")
+                        || line.startsWith("Threads:")) {
+                    if (result.length() > 0) {
+                        result.append("  ");
+                    }
+                    result.append(line.trim());
+                }
+            }
+        } catch (Throwable ignored) {
+            return "-";
+        }
+        return result.length() == 0 ? "-" : result.toString();
     }
 
     private static void setDot(View dot, int color) {

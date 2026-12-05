@@ -3,6 +3,7 @@ package com.boltz.engine;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -74,6 +75,22 @@ public final class GuestFloatingIcon {
         }
 
         activity.addContentView(container, container.getLayoutParams());
+        try {
+            ViewGroup parent = (ViewGroup) container.getParent();
+            if (parent != null) {
+                parent.bringChildToFront(container);
+            }
+        } catch (Throwable ignored) {
+            // Decor hierarchy differs per guest; bring-to-front is best effort.
+        }
+        container.post(() -> {
+            View view = draggableView();
+            BoltzLog.i(TAG, "layout mode=" + (htmlView != null ? "html" : "native")
+                    + " act=" + activity.getClass().getSimpleName()
+                    + " container=" + container.getWidth() + "x" + container.getHeight()
+                    + " view=" + (view == null ? "null" : view.getWidth() + "x" + view.getHeight())
+                    + " vis=" + (view == null ? "null" : String.valueOf(view.getVisibility())));
+        });
         BoltzLog.i(TAG, "floating icon added act=" + activity.getClass().getName()
                 + " mode=" + (htmlView != null ? "html" : "native"));
     }
@@ -102,8 +119,7 @@ public final class GuestFloatingIcon {
                 return false;
             }
 
-            Context webContext = hostContext != null ? hostContext : activity;
-            WebView webView = new WebView(webContext);
+            WebView webView = new WebView(activity);
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(false);
             settings.setAllowFileAccess(false);
@@ -146,7 +162,7 @@ public final class GuestFloatingIcon {
             iconParams = new FrameLayout.LayoutParams(width, height);
             iconParams.gravity = Gravity.TOP | Gravity.START;
             iconParams.leftMargin = dp(16);
-            iconParams.topMargin = dp(80);
+            iconParams.topMargin = dp(96);
             webView.setLayoutParams(iconParams);
             webView.setOnTouchListener((v, event) -> handleHtmlTouch(event, webView));
             htmlView = webView;
@@ -220,14 +236,18 @@ public final class GuestFloatingIcon {
         icon.setText("B");
         icon.setTextColor(Color.WHITE);
         icon.setGravity(Gravity.CENTER);
-        icon.setBackgroundColor(0xCC000000);
-        int size = dp(46);
-        icon.setElevation(dp(4));
+        GradientDrawable iconBackground = new GradientDrawable();
+        iconBackground.setShape(GradientDrawable.OVAL);
+        iconBackground.setColor(0xCC000000);
+        iconBackground.setStroke(dp(2), Color.WHITE);
+        icon.setBackground(iconBackground);
+        int size = dp(52);
+        icon.setElevation(dp(8));
 
         iconParams = new FrameLayout.LayoutParams(size, size);
         iconParams.gravity = Gravity.TOP | Gravity.START;
         iconParams.leftMargin = dp(16);
-        iconParams.topMargin = dp(80);
+        iconParams.topMargin = dp(96);
         container.addView(icon, iconParams);
 
         menu = buildMenu();
@@ -237,7 +257,7 @@ public final class GuestFloatingIcon {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         menuParams.gravity = Gravity.TOP | Gravity.START;
         menuParams.leftMargin = dp(16);
-        menuParams.topMargin = dp(80) + size + dp(6);
+        menuParams.topMargin = dp(96) + size + dp(6);
         container.addView(menu, menuParams);
 
         icon.setOnTouchListener((v, event) -> handleIconTouch(event));
@@ -303,6 +323,7 @@ public final class GuestFloatingIcon {
                 return true;
             case MotionEvent.ACTION_UP:
                 if (!dragging) {
+                    BoltzLog.i(TAG, "tap icon");
                     setMenuVisible(!menuVisible);
                 }
                 dragging = false;

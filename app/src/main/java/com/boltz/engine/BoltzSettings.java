@@ -67,51 +67,122 @@ public final class BoltzSettings {
         if (context == null) {
             return;
         }
+        long now = System.currentTimeMillis();
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_LAST_STATE_SUCCESS, success)
-                .putLong(KEY_LAST_STATE_TS, System.currentTimeMillis())
+                .putLong(KEY_LAST_STATE_TS, now)
                 .putInt(KEY_LAST_STATE_CODE, statusCode)
                 .putString(KEY_LAST_STATE_PACKAGE, packageName == null ? "" : packageName)
                 .putInt(KEY_LAST_STATE_PID, pid)
                 .putInt(KEY_LAST_STATE_MAPS, mapsCount)
                 .putInt(KEY_LAST_STATE_MEM, memoryCount)
                 .apply();
+        // File mirror: visible immediately in other processes (guest proxy
+        // writes, host Logs reads), unlike the SharedPreferences cache.
+        String body = "success=" + success + "\n"
+                + "ts=" + now + "\n"
+                + "code=" + statusCode + "\n"
+                + "package=" + (packageName == null ? "" : packageName) + "\n"
+                + "pid=" + pid + "\n"
+                + "maps=" + mapsCount + "\n"
+                + "mem=" + memoryCount + "\n";
+        writeSmallText(new File(context.getFilesDir(), "last_state.txt"), body);
     }
 
     public static boolean getLastStateSuccess(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "success");
+        if (value != null) {
+            return Boolean.parseBoolean(value);
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_LAST_STATE_SUCCESS, false);
     }
 
     public static long getLastStateTs(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "ts");
+        if (value != null) {
+            try {
+                return Long.parseLong(value);
+            } catch (Throwable ignored) {
+            }
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getLong(KEY_LAST_STATE_TS, 0L);
     }
 
     public static int getLastStateCode(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "code");
+        if (value != null) {
+            try {
+                return Integer.parseInt(value);
+            } catch (Throwable ignored) {
+            }
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_LAST_STATE_CODE, -1);
     }
 
     public static String getLastStatePackage(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "package");
+        if (value != null) {
+            return value;
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_LAST_STATE_PACKAGE, "");
     }
 
     public static int getLastStatePid(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "pid");
+        if (value != null) {
+            try {
+                return Integer.parseInt(value);
+            } catch (Throwable ignored) {
+            }
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_LAST_STATE_PID, -1);
     }
 
     public static int getLastStateMaps(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "maps");
+        if (value != null) {
+            try {
+                return Integer.parseInt(value);
+            } catch (Throwable ignored) {
+            }
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_LAST_STATE_MAPS, -1);
     }
 
     public static int getLastStateMem(Context context) {
+        String value = readPropsValue(context, "last_state.txt", "mem");
+        if (value != null) {
+            try {
+                return Integer.parseInt(value);
+            } catch (Throwable ignored) {
+            }
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_LAST_STATE_MEM, -1);
+    }
+
+    private static String readPropsValue(Context context, String fileName, String key) {
+        if (context == null) {
+            return null;
+        }
+        File file = new File(context.getFilesDir(), fileName);
+        if (!file.exists()) {
+            return null;
+        }
+        java.util.Properties props = new java.util.Properties();
+        try (FileInputStream input = new FileInputStream(file)) {
+            props.load(input);
+        } catch (Throwable ignored) {
+            return null;
+        }
+        return props.getProperty(key);
     }
 
     // ---- Floating icon settings (Step 8D) ----
@@ -319,18 +390,50 @@ public final class BoltzSettings {
     }
 
     public static long getLastBgRunTs(Context context) {
+        String value = readPropsValue(context, "last_bg_run.txt", "ts");
+        if (value != null) {
+            try {
+                return Long.parseLong(value);
+            } catch (Throwable ignored) {
+            }
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getLong(KEY_LAST_BG_RUN, 0L);
     }
 
+    public static String getLastBgRunPackage(Context context) {
+        String value = readPropsValue(context, "last_bg_run.txt", "package");
+        return value == null ? "" : value;
+    }
+
+    public static int getLastBgRunPid(Context context) {
+        String value = readPropsValue(context, "last_bg_run.txt", "pid");
+        if (value != null) {
+            try {
+                return Integer.parseInt(value);
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
     public static void saveLastBgRun(Context context) {
+        saveLastBgRun(context, "", -1);
+    }
+
+    public static void saveLastBgRun(Context context, String packageName, int pid) {
         if (context == null) {
             return;
         }
+        long now = System.currentTimeMillis();
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putLong(KEY_LAST_BG_RUN, System.currentTimeMillis())
+                .putLong(KEY_LAST_BG_RUN, now)
                 .apply();
+        String body = "ts=" + now + "\n"
+                + "package=" + (packageName == null ? "" : packageName) + "\n"
+                + "pid=" + pid + "\n";
+        writeSmallText(new File(context.getFilesDir(), "last_bg_run.txt"), body);
     }
 
     /** Returns a normalized base URL (no trailing slash), or null if invalid. */

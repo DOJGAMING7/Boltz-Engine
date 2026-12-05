@@ -644,7 +644,22 @@ public class BActivityThread extends IBActivityThread.Stub {
                     }
                 }
                 if (splitSourceDirs != null && splitSourceDirs.length > 1) {
-                    return new dalvik.system.PathClassLoader(sourceDir, splitSourceDirs[0], ClassLoader.getSystemClassLoader());
+                    // PathClassLoader's 3-arg constructor is
+                    // (dexPath, librarySearchPath, parent): the second
+                    // argument is NOT a dex file. Join base + all splits
+                    // into the dex path so split dexes actually load.
+                    StringBuilder dexPath = new StringBuilder(sourceDir);
+                    for (String splitDir : splitSourceDirs) {
+                        if (splitDir != null && !splitDir.equals(sourceDir)) {
+                            dexPath.append(java.io.File.pathSeparator).append(splitDir);
+                        }
+                    }
+                    String libraryPath = appInfo.nativeLibraryDir;
+                    if (libraryPath == null) {
+                        libraryPath = splitSourceDirs[0];
+                    }
+                    return new dalvik.system.PathClassLoader(
+                            dexPath.toString(), libraryPath, ClassLoader.getSystemClassLoader());
                 }
                 return new dalvik.system.PathClassLoader(sourceDir, ClassLoader.getSystemClassLoader());
             }

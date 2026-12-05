@@ -70,6 +70,11 @@ public class BoltzApp extends Application {
         }
 
         @Override
+        public void onActivityCreated(Activity activity, android.os.Bundle savedInstanceState) {
+            attachFloatingIcon(activity);
+        }
+
+        @Override
         public void onActivityResumed(Activity activity) {
             attachFloatingIcon(activity);
         }
@@ -200,7 +205,7 @@ public class BoltzApp extends Application {
                         // Host package unknown in this process; treat as not guest.
                     }
                     if (pid > 0 && pkg != null && hostPkg != null && !hostPkg.equals(pkg)) {
-                        BoltzSettings.saveLastBgRun(getApplicationContext());
+                        BoltzSettings.saveLastBgRun(getApplicationContext(), pkg, pid);
                         BoltzLog.i("BG", "live capture pkg=" + pkg + " pid=" + pid);
                         BoltzBackend.captureGuestMemoryAndSend(getApplicationContext());
                     }

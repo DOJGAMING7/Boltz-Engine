@@ -674,6 +674,8 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
 
 
 
+            Slog.d(TAG, "install apk file=" + apkFile.getAbsolutePath() + " size=" + apkFile.length());
+
             PackageInfo packageArchiveInfo = BlackBoxCore.getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
             if (packageArchiveInfo == null) {
                 return result.installError("getPackageArchiveInfo error.Please check whether APK is normal.");
@@ -728,6 +730,9 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             return result;
         } catch (Throwable t) {
             t.printStackTrace();
+            // Do not report a half-finished install as success:
+            // InstallResult.success defaults to true.
+            result.installError("Install failed: " + t.getMessage());
         } finally {
             if (apkFile != null && option.isFlag(InstallOption.FLAG_URI_FILE)) {
                 FileUtils.deleteDir(apkFile);
