@@ -54,7 +54,9 @@ public final class PickerAppAdapter extends ArrayAdapter<AppEntry> {
 
         label.setText(app == null ? "" : app.label);
         packageName.setText(app == null || app.packageName == null ? "" : app.packageName);
-        meta.setText(app != null && app.split ? "SPLIT" : "");
+        meta.setText(app == null ? "" : (app.abiUnsupported
+                ? "32-BIT ONLY — NOT SUPPORTED"
+                : (app.split ? "SPLIT" : "")));
 
         if (app != null) {
             boolean alreadyAdded = addedKeys.contains(AddedAppsStore.keyFor(app));

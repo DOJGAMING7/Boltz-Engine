@@ -212,6 +212,19 @@ public class SettingsActivity extends Activity {
 
         setStatus("Sending test snapshot to " + normalized + "/state ...");
         response.setText("Waiting for Worker...");
+        try {
+            String rawTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date());
+            BoltzSettings.saveLastSnapshotRaw(this,
+                    "Time: " + rawTime + "\n"
+                            + "App: " + getPackageName() + "\n"
+                            + "PID: " + Process.myPid() + "\n"
+                            + "Type: test_snapshot\n"
+                            + "---\n"
+                            + "settings_test_snapshot\n");
+        } catch (Throwable ignored) {
+            // Raw display file is best-effort.
+        }
         final int mapsCount = payload.optJSONArray("maps") == null
                 ? 0 : payload.optJSONArray("maps").length();
         final int memCount = payload.optJSONArray("memory") == null

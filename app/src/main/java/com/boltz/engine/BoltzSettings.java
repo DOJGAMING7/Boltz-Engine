@@ -436,6 +436,76 @@ public final class BoltzSettings {
         writeSmallText(new File(context.getFilesDir(), "last_bg_run.txt"), body);
     }
 
+    // ---- Latest raw snapshot + capture history (FIX4) ----
+
+    public static void saveLastSnapshotRaw(Context context, String rawText) {
+        if (context == null || rawText == null) {
+            return;
+        }
+        writeSmallText(new File(context.getFilesDir(), "last_snapshot_raw.txt"), rawText);
+    }
+
+    public static String getLastSnapshotRaw(Context context) {
+        if (context == null) {
+            return "";
+        }
+        String text = readWholeText(new File(context.getFilesDir(), "last_snapshot_raw.txt"));
+        return text == null ? "" : text;
+    }
+
+    public static synchronized void appendCaptureHistory(Context context, String line) {
+        if (context == null || line == null || line.trim().isEmpty()) {
+            return;
+        }
+        File file = new File(context.getFilesDir(), "capture_history.txt");
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        String existing = readWholeText(file);
+        if (existing != null && !existing.trim().isEmpty()) {
+            for (String old : existing.split("\n")) {
+                if (!old.trim().isEmpty()) {
+                    lines.add(old.trim());
+                }
+            }
+        }
+        lines.add(line.trim());
+        while (lines.size() > 20) {
+            lines.remove(0);
+        }
+        StringBuilder body = new StringBuilder();
+        for (String l : lines) {
+            body.append(l).append('\n');
+        }
+        writeSmallText(file, body.toString());
+    }
+
+    public static String getCaptureHistory(Context context) {
+        if (context == null) {
+            return "";
+        }
+        String text = readWholeText(new File(context.getFilesDir(), "capture_history.txt"));
+        return text == null ? "" : text.trim();
+    }
+
+    private static String readWholeText(File file) {
+        if (file == null || !file.exists()) {
+            return null;
+        }
+        try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+                if (output.size() > 256 * 1024) {
+                    break;
+                }
+            }
+            return new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     /** Returns a normalized base URL (no trailing slash), or null if invalid. */
     public static String normalizeWorkerUrl(String raw) {
         if (raw == null) {

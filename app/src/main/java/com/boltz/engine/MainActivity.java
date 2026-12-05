@@ -20,6 +20,8 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
+import top.niunaijun.blackbox.utils.AbiUtils;
+
 /**
  * APPS tab (Boltz Home).
  *
@@ -37,6 +39,9 @@ public class MainActivity extends Activity {
     private TextView status;
     private TextView emptyText;
     private TextView myAppsTitle;
+    private boolean launchingUi;
+    private long launchingUntilUi;
+    private String launchingLabel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -125,6 +130,11 @@ public class MainActivity extends Activity {
     }
 
     private void installApp(AppEntry app) {
+        if (app.abiUnsupported) {
+            setStatus("Not supported: 32-bit only app cannot install in the 64-bit box.");
+            BoltzLog.w(TAG, "Install blocked (32-bit only): " + app.packageName);
+            return;
+        }
         setStatus("Installing in Boltz: " + app.label + "...");
         BoltzLog.i(TAG, "Install requested: " + app.packageName);
         BoltzBackend.importApp(app, (success, message) -> {
@@ -139,9 +149,24 @@ public class MainActivity extends Activity {
     }
 
     private void openApp(AppEntry app) {
+        long now = System.currentTimeMillis();
+        if (launchingUi && now < launchingUntilUi) {
+            String message = "Already starting: " + launchingLabel + " — please wait…";
+            setStatus(message);
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            BoltzLog.i(TAG, "Open blocked while launching: " + app.packageName);
+            return;
+        }
+        launchingUi = true;
+        launchingUntilUi = now + 8000L;
+        launchingLabel = app.label;
+        adapter.setLaunchBlocked(true);
+
         setStatus("Opening " + app.label + "...");
         BoltzLog.i(TAG, "Open requested: " + app.packageName);
         BoltzBackend.openApp(app, (success, message) -> {
+            launchingUi = false;
+            adapter.setLaunchBlocked(false);
             setStatus(message);
             BoltzLog.i(TAG, "Open result: " + success + " " + message);
             if (success) {
@@ -240,6 +265,14 @@ public class MainActivity extends Activity {
             long copiedSize = tempFile.length();
             BoltzLog.i(TAG, "createFileEntry copiedSize=" + copiedSize);
 
+            boolean abiUnsupported = false;
+            try {
+                abiUnsupported = !AbiUtils.isSupport(tempFile);
+            } catch (Throwable ignored) {
+                abiUnsupported = false;
+            }
+            BoltzLog.i(TAG, "createFileEntry abiUnsupported=" + abiUnsupported);
+
             PackageManager packageManager = getPackageManager();
             PackageInfo info = packageManager.getPackageArchiveInfo(tempFile.getAbsolutePath(), 0);
             if (info == null || info.packageName == null) {
@@ -265,7 +298,7 @@ public class MainActivity extends Activity {
             }
 
             return new AppEntry(label, info.packageName, split,
-                    AppEntry.SOURCE_FILE, uri.toString(), displayName);
+                    AppEntry.SOURCE_FILE, uri.toString(), displayName, abiUnsupported);
         } catch (OutOfMemoryError error) {
             BoltzLog.e(TAG, "createFileEntry out of memory", error);
             return null;

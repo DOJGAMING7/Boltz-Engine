@@ -21,11 +21,17 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
 
     private final LayoutInflater inflater;
     private final Listener listener;
+    private boolean launchBlocked;
 
     public HomeAppAdapter(Context context, List<AppEntry> apps, Listener listener) {
         super(context, 0, apps);
         inflater = LayoutInflater.from(context);
         this.listener = listener;
+    }
+
+    public void setLaunchBlocked(boolean blocked) {
+        launchBlocked = blocked;
+        notifyDataSetChanged();
     }
 
     @Override
@@ -47,8 +53,11 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
         meta.setText(buildMeta(app));
 
         if (app != null) {
-            install.setEnabled(!app.imported);
-            install.setText(app.imported ? "INSTALLED" : "INSTALL");
+            install.setEnabled(!app.imported && !app.abiUnsupported);
+            install.setText(app.abiUnsupported && !app.imported
+                    ? "NO 32-BIT"
+                    : (app.imported ? "INSTALLED" : "INSTALL"));
+            open.setEnabled(!launchBlocked);
             install.setOnClickListener(v -> {
                 if (listener != null) {
                     listener.onInstall(app);
@@ -76,6 +85,9 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
         result.append(app.isFileSource() ? "FILE" : "PHONE");
         if (app.split) {
             result.append("  •  SPLIT");
+        }
+        if (app.abiUnsupported) {
+            result.append("  •  32-BIT ONLY — NOT SUPPORTED");
         }
         result.append(app.imported ? "  •  IMPORTED" : "  •  NOT IMPORTED");
         return result.toString();

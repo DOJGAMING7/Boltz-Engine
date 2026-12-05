@@ -33,6 +33,9 @@ public class LogsActivity extends Activity {
     private View liveDot;
     private TextView liveTitle;
     private TextView liveDetails;
+    private TextView latestRawText;
+    private TextView captureHistoryText;
+    private Button installGmsButton;
 
     private final Handler liveHandler = new Handler(Looper.getMainLooper());
     private int liveTick;
@@ -49,6 +52,7 @@ public class LogsActivity extends Activity {
         public void run() {
             updateRawStatus();
             updateLiveStatus();
+            updateLatestRawAndHistory();
             refreshLiveGuestStateAsync();
             liveTick++;
             if (liveTick % 5 == 0) {
@@ -71,10 +75,12 @@ public class LogsActivity extends Activity {
         liveDot = findViewById(R.id.live_dot);
         liveTitle = findViewById(R.id.live_title);
         liveDetails = findViewById(R.id.live_details);
+        latestRawText = findViewById(R.id.latest_raw_text);
+        captureHistoryText = findViewById(R.id.capture_history_text);
         Button share = findViewById(R.id.btn_share_log);
         Button clear = findViewById(R.id.btn_clear_log);
         Button close = findViewById(R.id.btn_close_log);
-        Button installGms = findViewById(R.id.btn_install_gms);
+        installGmsButton = findViewById(R.id.btn_install_gms);
 
         loadLog();
 
@@ -91,7 +97,7 @@ public class LogsActivity extends Activity {
             loadLog();
         });
 
-        installGms.setOnClickListener(new android.view.View.OnClickListener() {
+        installGmsButton.setOnClickListener(new android.view.View.OnClickListener() {
             @Override
             public void onClick(android.view.View view) {
                 BoltzBackend.installGms(new BoltzBackend.Callback() {
@@ -129,6 +135,10 @@ public class LogsActivity extends Activity {
         content.append("=== LIVE PROCESSING ===\n");
         content.append(liveTitle.getText().toString()).append('\n');
         content.append(liveDetails.getText().toString()).append('\n');
+        content.append("=== LATEST RAW SNAPSHOT ===\n");
+        content.append(latestRawText.getText().toString()).append('\n');
+        content.append("=== CAPTURE HISTORY ===\n");
+        content.append(captureHistoryText.getText().toString()).append('\n');
         content.append("=== BOLTZ LOG ===\n");
         content.append(logText.getText().toString());
         content.append("\n=== CRASH LOGS ===\n");
@@ -139,7 +149,35 @@ public class LogsActivity extends Activity {
     private void loadLog() {
         updateRawStatus();
         updateLiveStatus();
+        updateLatestRawAndHistory();
+        refreshGmsButton();
         loadLogTexts();
+    }
+
+    private void updateLatestRawAndHistory() {
+        String raw = BoltzSettings.getLastSnapshotRaw(this);
+        latestRawText.setText(isBlank(raw) ? "No snapshot captured yet." : raw);
+        String history = BoltzSettings.getCaptureHistory(this);
+        captureHistoryText.setText(isBlank(history) ? "No history yet." : history);
+    }
+
+    private void refreshGmsButton() {
+        new Thread(() -> {
+            boolean installed = false;
+            try {
+                installed = BlackBoxCore.get().isInstallGms(BoltzBackend.USER_ID);
+            } catch (Throwable ignored) {
+                installed = false;
+            }
+            final boolean finalInstalled = installed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || installGmsButton == null) {
+                    return;
+                }
+                installGmsButton.setText(finalInstalled ? "GMS INSTALLED" : "INSTALL GMS");
+                installGmsButton.setEnabled(!finalInstalled);
+            });
+        }, "boltz-gms-check").start();
     }
 
     private void loadLogTexts() {
@@ -196,15 +234,37 @@ public class LogsActivity extends Activity {
             title = enabled ? "LIVE — WAITING FOR GUEST" : "LIVE — BACKGROUND OFF";
             dotColor = enabled ? Color.parseColor("#EAB308") : Color.parseColor("#888888");
         }
+        if (!enabled) {
+            // Background OFF: clear the current app immediately. The finished
+            // session stays visible under "Last app" and in CAPTURE HISTORY.
+            state = "OFF";
+            title = "LIVE — BACKGROUND OFF";
+            dotColor = Color.parseColor("#888888");
+            app = "-";
+            pid = -1;
+        }
         setDot(liveDot, dotColor);
         liveTitle.setText(title);
+
+        String lastHistoryApp = "-";
+        String history = BoltzSettings.getCaptureHistory(this);
+        if (!isBlank(history)) {
+            String[] lines = history.split("\n");
+            String lastLine = lines[lines.length - 1].trim();
+            String[] parts = lastLine.split("\\s+");
+            if (parts.length >= 3) {
+                lastHistoryApp = parts[2];
+            }
+        }
 
         long logSize = BoltzLog.getLogSize(this);
         StringBuilder details = new StringBuilder();
         details.append("App: ").append(isBlank(app) ? "-" : app).append('\n');
         details.append("State: ").append(state).append('\n');
         details.append("PID: ").append(pid > 0 ? String.valueOf(pid) : "-").append('\n');
-        details.append("Memory: ").append(isBlank(liveGuestMemory) ? "-" : liveGuestMemory).append('\n');
+        details.append("Memory: ").append(enabled && liveGuestRunning
+                ? (isBlank(liveGuestMemory) ? "-" : liveGuestMemory) : "-").append('\n');
+        details.append("Last app: ").append(lastHistoryApp).append('\n');
         details.append("Last capture: ").append(formatTime(lastCapture)).append('\n');
         details.append("Background: ").append(enabled ? "ON (30s)" : "OFF")
                 .append("  •  Log: ").append(logSize / 1024).append(" KB");

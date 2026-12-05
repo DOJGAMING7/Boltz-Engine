@@ -10,6 +10,7 @@ public final class AppEntry {
     public final int sourceType;
     public final String fileUri;
     public final String fileName;
+    public final boolean abiUnsupported;
     public boolean imported;
 
     public AppEntry(String label, String packageName) {
@@ -22,12 +23,19 @@ public final class AppEntry {
 
     public AppEntry(String label, String packageName, boolean split,
                     int sourceType, String fileUri, String fileName) {
+        this(label, packageName, split, sourceType, fileUri, fileName, false);
+    }
+
+    public AppEntry(String label, String packageName, boolean split,
+                    int sourceType, String fileUri, String fileName,
+                    boolean abiUnsupported) {
         this.label = label;
         this.packageName = packageName;
         this.split = split;
         this.sourceType = sourceType;
         this.fileUri = fileUri;
         this.fileName = fileName;
+        this.abiUnsupported = abiUnsupported;
         this.imported = false;
     }
 

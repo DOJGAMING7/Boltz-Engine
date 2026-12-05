@@ -12,6 +12,9 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +31,23 @@ public final class BoltzBackend {
 
     private static final String IMPORT_TAG = "IMPORT";
     private static final String LAUNCH_TAG = "LAUNCH";
+
+    private static final Object LAUNCH_LOCK = new Object();
+    private static String launchingPackage;
+    private static long launchingUntilMs;
+
+    private static boolean tryBeginLaunch(AppEntry app) {
+        String pkg = app == null || app.packageName == null ? "" : app.packageName;
+        synchronized (LAUNCH_LOCK) {
+            long now = System.currentTimeMillis();
+            if (launchingPackage != null && !launchingPackage.isEmpty() && now < launchingUntilMs) {
+                return false;
+            }
+            launchingPackage = pkg;
+            launchingUntilMs = now + 8000L;
+            return true;
+        }
+    }
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -91,6 +111,14 @@ public final class BoltzBackend {
     }
 
     public static void openApp(AppEntry app, Callback callback) {
+        if (!tryBeginLaunch(app)) {
+            String label = app == null ? "app" : app.label;
+            String pkg = app == null ? "null" : app.packageName;
+            String message = "Already starting: " + label + " — please wait…";
+            BoltzLog.i(LAUNCH_TAG, "blocked open while launching pkg=" + pkg);
+            post(callback, false, message);
+            return;
+        }
         EXECUTOR.execute(() -> {
             boolean success = false;
             String message;
@@ -152,6 +180,13 @@ public final class BoltzBackend {
                 String pkg = BlackBoxCore.getAppPackageName();
                 String procStatus = readProcessStatus(guestPid);
                 BoltzLog.i("MEMORY", "snapshot app=" + pkg + " pid=" + guestPid + " procStatus=" + procStatus);
+                try {
+                    BoltzSettings.saveLastSnapshotRaw(
+                            BlackBoxCore.getContext(),
+                            buildRawText("capture", pkg, guestPid, procStatus));
+                } catch (Throwable ignored) {
+                    // Raw file is best-effort; the MEMORY log above is primary.
+                }
             } catch (Throwable error) {
                 BoltzLog.e("MEMORY", "snapshot failed", error);
             }
@@ -176,6 +211,8 @@ public final class BoltzBackend {
                 BoltzLog.i("MEMORY", "snapshot app=" + pkg + " pid=" + guestPid + " procStatus=" + procStatus);
 
                 JSONObject payload = buildSnapshotPayload("snapshot", pkg, pkg, guestPid, procStatus);
+                BoltzSettings.saveLastSnapshotRaw(
+                        context, buildRawText("snapshot", pkg, guestPid, procStatus));
                 String workerUrl = BoltzSettings.getWorkerUrl(context);
                 final String snapshotPkg = pkg;
                 final int snapshotPid = guestPid;
@@ -194,6 +231,19 @@ public final class BoltzBackend {
                 BoltzSettings.saveLastStateResult(context, false, -1, pkg, guestPid);
             }
         });
+    }
+
+    static String buildRawText(String type, String packageName, int pid, String procStatus) {
+        StringBuilder result = new StringBuilder();
+        result.append("Time: ")
+                .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
+                .append('\n');
+        result.append("App: ").append(packageName == null ? "-" : packageName).append('\n');
+        result.append("PID: ").append(pid).append('\n');
+        result.append("Type: ").append(type == null ? "snapshot" : type).append('\n');
+        result.append("---\n");
+        result.append(procStatus == null ? "" : procStatus);
+        return result.toString();
     }
 
     static JSONObject buildSnapshotPayload(String type, String packageName, String label,
@@ -234,6 +284,16 @@ public final class BoltzBackend {
 
     public static void installGms(final Callback callback) {
         EXECUTOR.execute(() -> {
+            try {
+                if (BlackBoxCore.get().isInstallGms(USER_ID)) {
+                    BoltzLog.i("GMS", "already installed in VM, skipping install");
+                    post(callback, true, "Google Play Services already installed");
+                    return;
+                }
+            } catch (Throwable ignored) {
+                // Fall through to the normal install attempt below.
+            }
+
             boolean supported = false;
             boolean ok = false;
             String message;
@@ -257,7 +317,7 @@ public final class BoltzBackend {
                 String detail = result == null ? "null result" : result.msg;
                 BoltzLog.i("GMS", "success=" + ok + " msg=" + detail);
                 message = ok
-                        ? "GMS install requested: " + (detail == null ? "unknown" : detail)
+                        ? "GMS install done: " + (detail == null ? "done" : detail)
                         : "GMS install failed: " + (detail == null ? "unknown error" : detail);
             } catch (Throwable error) {
                 BoltzLog.e("GMS", "installGms failed", error);

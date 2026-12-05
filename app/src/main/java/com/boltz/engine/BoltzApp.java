@@ -8,6 +8,9 @@ import android.os.HandlerThread;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
@@ -190,12 +193,23 @@ public class BoltzApp extends Application {
 
     private HandlerThread bgThread;
     private Handler bgHandler;
+    private String bgLastGuestPackage;
+    private int bgLastGuestPid = -1;
+    private boolean bgWasRunning;
 
     private final Runnable bgRunnable = new Runnable() {
         @Override
         public void run() {
             try {
-                if (BoltzSettings.isBgCaptureEnabled(getApplicationContext())) {
+                boolean enabled = BoltzSettings.isBgCaptureEnabled(getApplicationContext());
+                if (!enabled) {
+                    if (bgWasRunning) {
+                        appendBgHistory(bgLastGuestPackage, bgLastGuestPid);
+                        bgWasRunning = false;
+                        bgLastGuestPackage = null;
+                        bgLastGuestPid = -1;
+                    }
+                } else {
                     int pid = BlackBoxCore.getAppPid();
                     String pkg = BlackBoxCore.getAppPackageName();
                     String hostPkg = null;
@@ -204,10 +218,19 @@ public class BoltzApp extends Application {
                     } catch (Throwable ignored) {
                         // Host package unknown in this process; treat as not guest.
                     }
-                    if (pid > 0 && pkg != null && hostPkg != null && !hostPkg.equals(pkg)) {
+                    boolean guestRunning = pid > 0 && pkg != null && hostPkg != null && !hostPkg.equals(pkg);
+                    if (guestRunning) {
+                        bgWasRunning = true;
+                        bgLastGuestPackage = pkg;
+                        bgLastGuestPid = pid;
                         BoltzSettings.saveLastBgRun(getApplicationContext(), pkg, pid);
                         BoltzLog.i("BG", "live capture pkg=" + pkg + " pid=" + pid);
                         BoltzBackend.captureGuestMemoryAndSend(getApplicationContext());
+                    } else if (bgWasRunning) {
+                        appendBgHistory(bgLastGuestPackage, bgLastGuestPid);
+                        bgWasRunning = false;
+                        bgLastGuestPackage = null;
+                        bgLastGuestPid = -1;
                     }
                 }
             } catch (Throwable error) {
@@ -219,6 +242,13 @@ public class BoltzApp extends Application {
             }
         }
     };
+
+    private void appendBgHistory(String pkg, int pid) {
+        String time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        String line = time + "  " + (pkg == null ? "-" : pkg) + "  PID " + pid + "  ended";
+        BoltzSettings.appendCaptureHistory(getApplicationContext(), line);
+        BoltzLog.i("BG", "history: " + line);
+    }
 
     private void startBackgroundProcessing() {
         try {

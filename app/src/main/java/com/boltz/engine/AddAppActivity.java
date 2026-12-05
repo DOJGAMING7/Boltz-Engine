@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 
 import top.niunaijun.blackbox.core.GmsCore;
+import top.niunaijun.blackbox.utils.AbiUtils;
 
 /**
  * Picker for adding already-installed phone apps to the Boltz Home list.
@@ -130,7 +131,17 @@ public class AddAppActivity extends Activity {
             boolean split = installedInfo != null && installedInfo.splitSourceDirs != null
                     && installedInfo.splitSourceDirs.length > 0;
 
-            result.add(new AppEntry(label, packageName, split));
+            boolean abiUnsupported = false;
+            try {
+                if (installedInfo != null && installedInfo.sourceDir != null) {
+                    abiUnsupported = !AbiUtils.isSupport(new java.io.File(installedInfo.sourceDir));
+                }
+            } catch (Throwable ignored) {
+                abiUnsupported = false;
+            }
+
+            result.add(new AppEntry(label, packageName, split,
+                    AppEntry.SOURCE_PHONE, null, null, abiUnsupported));
         }
 
         result.sort((left, right) ->

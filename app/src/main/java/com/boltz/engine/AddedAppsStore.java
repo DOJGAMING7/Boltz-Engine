@@ -51,7 +51,8 @@ public final class AddedAppsStore {
                         obj.optBoolean("split", false),
                         obj.optInt("sourceType", AppEntry.SOURCE_PHONE),
                         obj.optString("fileUri", null),
-                        obj.optString("fileName", null));
+                        obj.optString("fileName", null),
+                        obj.optBoolean("abiUnsupported", false));
                 entry.imported = obj.optBoolean("imported", false);
                 result.add(entry);
             }
@@ -72,6 +73,7 @@ public final class AddedAppsStore {
                 obj.put("sourceType", app.sourceType);
                 obj.put("fileUri", app.fileUri);
                 obj.put("fileName", app.fileName);
+                obj.put("abiUnsupported", app.abiUnsupported);
                 obj.put("imported", app.imported);
                 array.put(obj);
             }
