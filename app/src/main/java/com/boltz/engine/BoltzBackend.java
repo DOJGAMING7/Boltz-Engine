@@ -1,8 +1,12 @@
 package com.boltz.engine;
 
+import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -144,6 +148,75 @@ public final class BoltzBackend {
                 BoltzLog.e("MEMORY", "snapshot failed", error);
             }
         });
+    }
+
+    /**
+     * Captures the current guest process memory/status, logs it as a separate
+     * MEMORY entry, builds the Worker snapshot JSON, and POSTs it to /state.
+     * The hostContext is used for settings so the saved Worker URL is found
+     * even when called from inside the guest window.
+     */
+    public static void captureGuestMemoryAndSend(Context hostContext) {
+        final Context context = hostContext;
+        EXECUTOR.execute(() -> {
+            String pkg = null;
+            int guestPid = -1;
+            try {
+                guestPid = BlackBoxCore.getAppPid();
+                pkg = BlackBoxCore.getAppPackageName();
+                String procStatus = readProcessStatus(guestPid);
+                BoltzLog.i("MEMORY", "snapshot app=" + pkg + " pid=" + guestPid + " procStatus=" + procStatus);
+
+                JSONObject payload = buildSnapshotPayload("snapshot", pkg, pkg, guestPid, procStatus);
+                String workerUrl = BoltzSettings.getWorkerUrl(context);
+                final String snapshotPkg = pkg;
+                final int snapshotPid = guestPid;
+                BoltzWorker.postState(workerUrl, payload, (success, statusCode, body, message) -> {
+                    BoltzLog.i("WORKER", "floating snapshot result success=" + success
+                            + " code=" + statusCode + " " + message);
+                    BoltzSettings.saveLastStateResult(context, success, statusCode, snapshotPkg, snapshotPid);
+                });
+            } catch (Throwable error) {
+                BoltzLog.e("WORKER", "captureGuestMemoryAndSend failed", error);
+                BoltzSettings.saveLastStateResult(context, false, -1, pkg, guestPid);
+            }
+        });
+    }
+
+    static JSONObject buildSnapshotPayload(String type, String packageName, String label,
+                                           int pid, String procStatus) {
+        JSONObject root = new JSONObject();
+        try {
+            String safePackage = packageName == null ? "" : packageName;
+            String safeLabel = label == null || label.isEmpty() ? safePackage : label;
+
+            JSONObject app = new JSONObject();
+            app.put("packageName", safePackage);
+            app.put("label", safeLabel);
+
+            JSONObject process = new JSONObject();
+            process.put("pid", pid);
+
+            JSONArray memory = new JSONArray();
+            if (procStatus != null) {
+                for (String line : procStatus.split("\n")) {
+                    String trimmed = line.trim();
+                    if (!trimmed.isEmpty()) {
+                        memory.put(trimmed);
+                    }
+                }
+            }
+
+            root.put("type", type);
+            root.put("app", app);
+            root.put("process", process);
+            root.put("timestamp", System.currentTimeMillis());
+            root.put("maps", new JSONArray());
+            root.put("memory", memory);
+        } catch (Throwable error) {
+            BoltzLog.e("WORKER", "buildSnapshotPayload failed", error);
+        }
+        return root;
     }
 
     public static void installGms(final Callback callback) {

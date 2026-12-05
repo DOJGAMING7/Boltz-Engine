@@ -147,6 +147,41 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- TEST SNAPSHOT BOX -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/box_border"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="TEST SNAPSHOT"
+            android:textColor="#888888"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Sends a test snapshot to POST /state. Result appears in CONNECTION STATUS and LAST RESPONSE."
+            android:textColor="#BDBDBD"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_send_test_snapshot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#222222"
+            android:text="SEND TEST SNAPSHOT"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
     <!-- CONNECTION STATUS BOX -->
     <LinearLayout
         android:layout_width="match_parent"

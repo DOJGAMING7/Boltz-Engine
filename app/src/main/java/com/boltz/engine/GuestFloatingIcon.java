@@ -25,6 +25,7 @@ public final class GuestFloatingIcon {
     private static final String TAG = "FLOAT";
 
     private final Activity activity;
+    private final Context hostContext;
     private final FrameLayout container;
     private final TextView icon;
     private final LinearLayout menu;
@@ -39,7 +40,12 @@ public final class GuestFloatingIcon {
     private boolean dragging;
 
     public GuestFloatingIcon(Activity activity) {
+        this(activity, null);
+    }
+
+    public GuestFloatingIcon(Activity activity, Context hostContext) {
         this.activity = activity;
+        this.hostContext = hostContext;
 
         container = new FrameLayout(activity);
         container.setLayoutParams(new FrameLayout.LayoutParams(
@@ -97,7 +103,7 @@ public final class GuestFloatingIcon {
 
         panel.addView(menuButton("SNAPSHOT", v -> {
             BoltzLog.i(TAG, "menu: snapshot");
-            BoltzBackend.captureGuestMemory();
+            BoltzBackend.captureGuestMemoryAndSend(hostContext != null ? hostContext : activity);
             setMenuVisible(false);
         }));
         panel.addView(menuButton("LOGS", v -> {

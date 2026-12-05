@@ -12,6 +12,11 @@ public final class BoltzSettings {
 
     private static final String PREFS = "boltz_settings";
     private static final String KEY_WORKER_URL = "worker_url";
+    private static final String KEY_LAST_STATE_SUCCESS = "last_state_success";
+    private static final String KEY_LAST_STATE_TS = "last_state_ts";
+    private static final String KEY_LAST_STATE_CODE = "last_state_code";
+    private static final String KEY_LAST_STATE_PACKAGE = "last_state_package";
+    private static final String KEY_LAST_STATE_PID = "last_state_pid";
 
     private BoltzSettings() {
     }
@@ -31,6 +36,47 @@ public final class BoltzSettings {
                 .edit()
                 .putString(KEY_WORKER_URL, normalizedUrl)
                 .apply();
+    }
+
+    /** Records the result of the last POST /state for the Logs raw-data light (Step 8E). */
+    public static void saveLastStateResult(Context context, boolean success, int statusCode,
+                                           String packageName, int pid) {
+        if (context == null) {
+            return;
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_LAST_STATE_SUCCESS, success)
+                .putLong(KEY_LAST_STATE_TS, System.currentTimeMillis())
+                .putInt(KEY_LAST_STATE_CODE, statusCode)
+                .putString(KEY_LAST_STATE_PACKAGE, packageName == null ? "" : packageName)
+                .putInt(KEY_LAST_STATE_PID, pid)
+                .apply();
+    }
+
+    public static boolean getLastStateSuccess(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_LAST_STATE_SUCCESS, false);
+    }
+
+    public static long getLastStateTs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_LAST_STATE_TS, 0L);
+    }
+
+    public static int getLastStateCode(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_LAST_STATE_CODE, -1);
+    }
+
+    public static String getLastStatePackage(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_STATE_PACKAGE, "");
+    }
+
+    public static int getLastStatePid(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_LAST_STATE_PID, -1);
     }
 
     /** Returns a normalized base URL (no trailing slash), or null if invalid. */

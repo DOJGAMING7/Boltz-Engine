@@ -5,13 +5,16 @@ import android.os.Looper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Cloudflare Worker HTTP bridge. Step 8B: health check only. */
+import org.json.JSONObject;
+
+/** Cloudflare Worker HTTP bridge. Health check + state snapshot POST. */
 public final class BoltzWorker {
     private static final String TAG = "WORKER";
 
@@ -61,6 +64,63 @@ public final class BoltzWorker {
                 success = false;
                 body = "";
                 message = "Connection failed: " + error.getMessage();
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+            post(callback, success, statusCode, body, message);
+        });
+    }
+
+    /** POSTs a snapshot JSON body to {baseUrl}/state. */
+    public static void postState(String baseUrl, JSONObject payload, Callback callback) {
+        String normalized = BoltzSettings.normalizeWorkerUrl(baseUrl);
+        if (normalized == null) {
+            post(callback, false, -1, "", "Invalid Worker URL. Use https://your-worker.example");
+            return;
+        }
+        String stateUrl = normalized + "/state";
+        byte[] bodyBytes = payload == null
+                ? new byte[0]
+                : payload.toString().getBytes(StandardCharsets.UTF_8);
+        EXECUTOR.execute(() -> {
+            HttpURLConnection connection = null;
+            boolean success = false;
+            int statusCode = -1;
+            String body = "";
+            String message;
+            try {
+                connection = (HttpURLConnection) new URL(stateUrl).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("User-Agent", "BoltzEngine/0.1");
+                connection.setFixedLengthStreamingMode(bodyBytes.length);
+
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(bodyBytes);
+                }
+
+                statusCode = connection.getResponseCode();
+                InputStream stream = statusCode >= 200 && statusCode < 300
+                        ? connection.getInputStream()
+                        : connection.getErrorStream();
+                body = readBody(stream);
+                success = statusCode >= 200 && statusCode < 300;
+                message = success
+                        ? "Snapshot sent (" + statusCode + ")"
+                        : "Snapshot failed (" + statusCode + ")";
+                BoltzLog.i(TAG, "POST " + stateUrl + " bytes=" + bodyBytes.length
+                        + " -> " + statusCode + " body=" + body.trim());
+            } catch (Throwable error) {
+                BoltzLog.e(TAG, "POST " + stateUrl + " failed", error);
+                success = false;
+                body = "";
+                message = "Snapshot failed: " + error.getMessage();
             } finally {
                 if (connection != null) {
                     connection.disconnect();

@@ -96,7 +96,7 @@ public class BoltzApp extends Application {
             if (floatingIcons.containsKey(activity)) {
                 return;
             }
-            floatingIcons.put(activity, new GuestFloatingIcon(activity));
+            floatingIcons.put(activity, new GuestFloatingIcon(activity, this));
             BoltzLog.i("FLOAT", "attached to " + activity.getClass().getName());
         } catch (Throwable error) {
             BoltzLog.e("FLOAT", "attach failed", error);
