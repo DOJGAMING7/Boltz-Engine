@@ -1,7 +1,10 @@
 package com.boltz.engine;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -11,10 +14,18 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,6 +43,7 @@ public final class BoltzBackend {
 
     private static final String IMPORT_TAG = "IMPORT";
     private static final String LAUNCH_TAG = "LAUNCH";
+    private static final String PREPARE_TAG = "PREPARE";
 
     private static final Object LAUNCH_LOCK = new Object();
     private static String launchingPackage;
@@ -255,6 +267,16 @@ public final class BoltzBackend {
                     }
                 }
 
+                if (!app.prepared) {
+                    BoltzLog.i(PREPARE_TAG, "auto prepare before launch pkg=" + app.packageName);
+                    PrepareResult prepared = prepareInternal(app);
+                    if (!prepared.success) {
+                        message = "Prepare failed: " + prepared.message;
+                        post(callback, false, message);
+                        return;
+                    }
+                }
+
                 success = core.launchApk(app.packageName, USER_ID);
                 message = success
                         ? "Launch requested: " + app.label
@@ -391,6 +413,236 @@ public final class BoltzBackend {
             BoltzLog.e("WORKER", "buildSnapshotPayload failed", error);
         }
         return root;
+    }
+
+    private static final class PrepareResult {
+        boolean success;
+        String message;
+    }
+
+    /**
+     * PREPARE step: creates all VM folders, extracts native .so libraries
+     * from the base APK + every split APK into the VM, copies any OBB
+     * expansion files, then self-tests (folders writable, libs present).
+     * Runs synchronously on the backend executor.
+     */
+    private static PrepareResult prepareInternal(AppEntry app) {
+        PrepareResult result = new PrepareResult();
+        String pkg = app == null ? null : app.packageName;
+        if (isBlank(pkg)) {
+            result.success = false;
+            result.message = "Prepare failed: missing package name.";
+            return result;
+        }
+        try {
+            // 1) Create VM folders.
+            List<File> dirs = new ArrayList<>();
+            dirs.add(BEnvironment.getDataDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getDataFilesDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getDataCacheDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getDataLibDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getDataDatabasesDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getAppDir(pkg));
+            dirs.add(BEnvironment.getAppLibDir(pkg));
+            dirs.add(BEnvironment.getExternalDataFilesDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getExternalDataCacheDir(pkg, USER_ID));
+            dirs.add(BEnvironment.getExternalObbDir(pkg, USER_ID));
+            int dirsReady = 0;
+            for (File dir : dirs) {
+                if (dir != null && (dir.exists() || dir.mkdirs())) {
+                    dirsReady++;
+                }
+            }
+
+            // 2) Writable self-test.
+            boolean writable = false;
+            File testFile = new File(BEnvironment.getDataFilesDir(pkg, USER_ID), ".boltz_prepare_test");
+            try (FileOutputStream output = new FileOutputStream(testFile)) {
+                output.write("ok".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                writable = testFile.exists();
+            } catch (Throwable ignored) {
+                writable = false;
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                testFile.delete();
+            }
+
+            // 3) Collect APK sources (VM base copy + phone base/splits).
+            List<File> apkFiles = new ArrayList<>();
+            Set<String> seenPaths = new HashSet<>();
+            File vmBase = BEnvironment.getBaseApkDir(pkg);
+            if (vmBase != null && vmBase.exists() && seenPaths.add(vmBase.getAbsolutePath())) {
+                apkFiles.add(vmBase);
+            }
+            if (!app.isFileSource()) {
+                try {
+                    PackageInfo info = BlackBoxCore.getPackageManager().getPackageInfo(pkg, 0);
+                    ApplicationInfo appInfo = info == null ? null : info.applicationInfo;
+                    if (appInfo != null) {
+                        if (appInfo.sourceDir != null && seenPaths.add(appInfo.sourceDir)) {
+                            apkFiles.add(new File(appInfo.sourceDir));
+                        }
+                        if (appInfo.splitSourceDirs != null) {
+                            for (String split : appInfo.splitSourceDirs) {
+                                if (split != null && seenPaths.add(split)) {
+                                    apkFiles.add(new File(split));
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable error) {
+                    BoltzLog.w("PREPARE", "source lookup failed pkg=" + pkg + ": " + error.getMessage());
+                }
+            }
+
+            // 4) Extract native libraries for this box's ABI.
+            boolean is64 = false;
+            try {
+                is64 = BlackBoxCore.is64Bit();
+            } catch (Throwable ignored) {
+                is64 = android.os.Process.is64Bit();
+            }
+            String abiPrefix = "lib/" + (is64 ? "arm64-v8a" : "armeabi-v7a") + "/";
+            File appLibDir = BEnvironment.getAppLibDir(pkg);
+            //noinspection ResultOfMethodCallIgnored
+            appLibDir.mkdirs();
+            Set<String> libNames = new HashSet<>();
+            int libsInApk = 0;
+            int libsCopied = 0;
+            for (File apkFile : apkFiles) {
+                if (apkFile == null || !apkFile.exists()) {
+                    continue;
+                }
+                try (ZipFile zip = new ZipFile(apkFile)) {
+                    java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        String name = entry.getName();
+                        if (name == null || !name.startsWith(abiPrefix) || !name.endsWith(".so")) {
+                            continue;
+                        }
+                        libsInApk++;
+                        String libName = name.substring(name.lastIndexOf('/') + 1);
+                        libNames.add(libName);
+                        File outFile = new File(appLibDir, libName);
+                        if (outFile.exists() && outFile.length() == entry.getSize()) {
+                            continue;
+                        }
+                        try (InputStream input = zip.getInputStream(entry);
+                             FileOutputStream output = new FileOutputStream(outFile)) {
+                            byte[] buffer = new byte[65536];
+                            int read;
+                            while ((read = input.read(buffer)) != -1) {
+                                output.write(buffer, 0, read);
+                            }
+                            libsCopied++;
+                        }
+                    }
+                } catch (Throwable error) {
+                    BoltzLog.w("PREPARE", "lib extract failed apk=" + apkFile.getName()
+                            + ": " + error.getMessage());
+                }
+            }
+            int libsPresent = 0;
+            for (String libName : libNames) {
+                if (new File(appLibDir, libName).exists()) {
+                    libsPresent++;
+                }
+            }
+
+            // 5) Copy OBB expansion files (best effort).
+            int obbCopied = 0;
+            File obbDestDir = BEnvironment.getExternalObbDir(pkg, USER_ID);
+            //noinspection ResultOfMethodCallIgnored
+            obbDestDir.mkdirs();
+            List<File> obbSourceDirs = new ArrayList<>();
+            try {
+                obbSourceDirs.add(new File(Environment.getExternalStorageDirectory(), "Android/obb/" + pkg));
+            } catch (Throwable ignored) {
+                // External storage path unavailable.
+            }
+            obbSourceDirs.add(new File("/storage/emulated/0/Android/obb/" + pkg));
+            Set<String> obbSeen = new HashSet<>();
+            for (File obbDir : obbSourceDirs) {
+                if (obbDir == null || !obbDir.exists() || !obbSeen.add(obbDir.getAbsolutePath())) {
+                    continue;
+                }
+                File[] obbFiles = obbDir.listFiles();
+                if (obbFiles == null) {
+                    continue;
+                }
+                for (File obb : obbFiles) {
+                    if (obb == null || !obb.isFile() || !obb.getName().toLowerCase(Locale.US).endsWith(".obb")) {
+                        continue;
+                    }
+                    File dest = new File(obbDestDir, obb.getName());
+                    if (dest.exists() && dest.length() == obb.length()) {
+                        continue;
+                    }
+                    try (FileInputStream input = new FileInputStream(obb);
+                         FileOutputStream output = new FileOutputStream(dest)) {
+                        byte[] buffer = new byte[65536];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, read);
+                        }
+                        obbCopied++;
+                    } catch (Throwable error) {
+                        BoltzLog.w("PREPARE", "obb copy failed " + obb.getName() + ": " + error.getMessage());
+                    }
+                }
+            }
+
+            boolean libsOk = libsInApk == 0 || libsPresent >= libsInApk;
+            result.success = writable && dirsReady >= dirs.size() - 2 && libsOk;
+            app.prepared = result.success;
+            result.message = "libs=" + libsPresent + "/" + libsInApk + " (copied " + libsCopied + ")"
+                    + " obb=" + obbCopied + " dirs=" + dirsReady + "/" + dirs.size()
+                    + " test=" + (writable ? "OK" : "FAIL");
+            if (result.success) {
+                BoltzLog.i("PREPARE", "prepared pkg=" + pkg + " " + result.message);
+            } else {
+                BoltzLog.w("PREPARE", "prepare incomplete pkg=" + pkg + " " + result.message);
+            }
+            return result;
+        } catch (Throwable error) {
+            BoltzLog.e("PREPARE", "prepare failed pkg=" + pkg, error);
+            app.prepared = false;
+            result.success = false;
+            result.message = "Prepare failed: " + error.getMessage();
+            return result;
+        }
+    }
+
+    public static void prepareApp(Context context, AppEntry app, Callback callback) {
+        EXECUTOR.execute(() -> {
+            PrepareResult prepared = prepareInternal(app);
+            BoltzLog.i("PREPARE", "user prepare pkg=" + (app == null ? "null" : app.packageName)
+                    + " success=" + prepared.success + " " + prepared.message);
+            post(callback, prepared.success, prepared.success
+                    ? "Prepared: " + prepared.message
+                    : "Prepare failed: " + prepared.message);
+        });
+    }
+
+    public static void stopApp(AppEntry app, Callback callback) {
+        EXECUTOR.execute(() -> {
+            boolean success;
+            String message;
+            try {
+                String pkg = app == null ? null : app.packageName;
+                BoltzLog.i("STOP", "stopping pkg=" + pkg);
+                BlackBoxCore.get().stopPackage(pkg, USER_ID);
+                success = true;
+                message = "Stopped: " + (app == null ? "app" : app.label);
+                BoltzLog.i("STOP", "stopped pkg=" + pkg);
+            } catch (Throwable error) {
+                BoltzLog.e("STOP", "stop failed", error);
+                success = false;
+                message = "Stop failed: " + error.getMessage();
+            }
+            post(callback, success, message);
+        });
     }
 
     public static void installGms(final Callback callback) {

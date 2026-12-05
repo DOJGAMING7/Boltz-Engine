@@ -2,11 +2,13 @@ package com.boltz.engine;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -83,6 +85,16 @@ public class MainActivity extends Activity {
             public void onEdit(AppEntry app) {
                 showRenameDialog(app);
             }
+
+            @Override
+            public void onPrepare(AppEntry app) {
+                prepareApp(app);
+            }
+
+            @Override
+            public void onStop(AppEntry app) {
+                stopApp(app);
+            }
         });
 
         ListView list = findViewById(R.id.app_list);
@@ -99,6 +111,7 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(this, AddAppActivity.class)));
         findViewById(R.id.btn_add_file).setOnClickListener(view -> pickApkFile());
 
+        requestHostNotificationsOnce();
         reloadAddedApps();
     }
 
@@ -233,6 +246,35 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void prepareApp(AppEntry app) {
+        if (!app.imported) {
+            setStatus("Install first, then PREPARE: " + app.label);
+            Toast.makeText(this, "Install this app first, then tap PREPARE", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        setStatus("Preparing (extracting libs/files): " + app.label + "...");
+        BoltzLog.i("PREPARE", "user prepare requested: " + app.packageName);
+        BoltzBackend.prepareApp(this, app, (success, message) -> {
+            setStatus(message);
+            BoltzLog.i("PREPARE", "user prepare result: " + success + " " + message);
+            if (success) {
+                app.prepared = true;
+                AddedAppsStore.save(this, apps);
+            }
+            adapter.notifyDataSetChanged();
+        });
+    }
+
+    private void stopApp(AppEntry app) {
+        setStatus("Stopping: " + app.label + "...");
+        BoltzLog.i("STOP", "stop requested: " + app.packageName);
+        BoltzBackend.stopApp(app, (success, message) -> {
+            setStatus(message);
+            BoltzLog.i("STOP", "stop result: " + success + " " + message);
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
+    }
+
     private void removeApp(AppEntry app) {
         if (launchingUi && System.currentTimeMillis() < launchingUntilUi) {
             setStatus("LAUNCHING: " + launchingLabel + " — clicks blocked, please wait…");
@@ -321,6 +363,7 @@ public class MainActivity extends Activity {
                                     newName, app.packageName, app.split, app.sourceType,
                                     app.fileUri, app.fileName, app.abiUnsupported);
                             renamed.imported = app.imported;
+                            renamed.prepared = app.prepared;
                             renamed.vmSizeBytes = app.vmSizeBytes;
                             apps.set(index, renamed);
                         }
@@ -333,6 +376,24 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("CANCEL", null)
                 .show();
+    }
+
+    private void requestHostNotificationsOnce() {
+        try {
+            if (Build.VERSION.SDK_INT < 33 || BoltzSettings.isNotificationsAsked(this)) {
+                return;
+            }
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                BoltzSettings.setNotificationsAsked(this, true);
+                return;
+            }
+            BoltzSettings.setNotificationsAsked(this, true);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+            BoltzLog.i(TAG, "requested host POST_NOTIFICATIONS once");
+        } catch (Throwable error) {
+            BoltzLog.w(TAG, "host notification request failed: " + error.getMessage());
+        }
     }
 
     private void pickApkFile() {

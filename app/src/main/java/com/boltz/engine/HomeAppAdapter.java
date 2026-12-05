@@ -19,6 +19,10 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
         void onRemove(AppEntry app);
 
         void onEdit(AppEntry app);
+
+        void onPrepare(AppEntry app);
+
+        void onStop(AppEntry app);
     }
 
     private final LayoutInflater inflater;
@@ -50,6 +54,8 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
         Button open = convertView.findViewById(R.id.btn_open_app);
         Button remove = convertView.findViewById(R.id.btn_remove_app);
         Button edit = convertView.findViewById(R.id.btn_edit_app);
+        Button prepare = convertView.findViewById(R.id.btn_prepare_app);
+        Button stop = convertView.findViewById(R.id.btn_stop_app);
 
         label.setText(app == null ? "" : app.label);
         packageName.setText(app == null || app.packageName == null ? "" : app.packageName);
@@ -64,6 +70,13 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
             remove.setEnabled(!launchBlocked);
             if (edit != null) {
                 edit.setEnabled(!launchBlocked);
+            }
+            if (prepare != null) {
+                prepare.setEnabled(!launchBlocked && app.imported && !app.prepared);
+                prepare.setText(app.prepared ? "PREPARED" : "PREPARE");
+            }
+            if (stop != null) {
+                stop.setEnabled(!launchBlocked && app.imported);
             }
             install.setOnClickListener(v -> {
                 if (listener != null) {
@@ -87,6 +100,20 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
                     }
                 });
             }
+            if (prepare != null) {
+                prepare.setOnClickListener(v -> {
+                    if (listener != null) {
+                        listener.onPrepare(app);
+                    }
+                });
+            }
+            if (stop != null) {
+                stop.setOnClickListener(v -> {
+                    if (listener != null) {
+                        listener.onStop(app);
+                    }
+                });
+            }
         }
         return convertView;
     }
@@ -104,6 +131,9 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
             result.append("  •  32-BIT ONLY — NOT SUPPORTED");
         }
         result.append(app.imported ? "  •  IMPORTED" : "  •  NOT IMPORTED");
+        if (app.imported) {
+            result.append(app.prepared ? "  •  PREPARED" : "  •  NOT PREPARED");
+        }
         if (app.imported && app.vmSizeBytes > 0) {
             result.append("  •  BOLTZ COPY ").append(formatBytes(app.vmSizeBytes));
         }

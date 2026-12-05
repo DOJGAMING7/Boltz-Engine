@@ -39,6 +39,7 @@ public final class BoltzSettings {
     private static final String KEY_PIN_ENABLED = "pin_enabled";
     private static final String KEY_PIN_HASH = "pin_hash";
     private static final String KEY_PIN_SALT = "pin_salt";
+    private static final String KEY_NOTIF_ASKED = "host_notif_asked";
 
     /** True once the user has unlocked Boltz in this process. */
     public static volatile boolean sessionUnlocked;
@@ -512,6 +513,18 @@ public final class BoltzSettings {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    public static boolean isNotificationsAsked(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_NOTIF_ASKED, false);
+    }
+
+    public static void setNotificationsAsked(Context context, boolean asked) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_NOTIF_ASKED, asked)
+                .apply();
     }
 
     // ---- 4-digit PIN lock (no fingerprint) ----

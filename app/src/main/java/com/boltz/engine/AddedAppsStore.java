@@ -54,6 +54,7 @@ public final class AddedAppsStore {
                         obj.optString("fileName", null),
                         obj.optBoolean("abiUnsupported", false));
                 entry.imported = obj.optBoolean("imported", false);
+                entry.prepared = obj.optBoolean("prepared", false);
                 result.add(entry);
             }
         } catch (Throwable error) {
@@ -75,6 +76,7 @@ public final class AddedAppsStore {
                 obj.put("fileName", app.fileName);
                 obj.put("abiUnsupported", app.abiUnsupported);
                 obj.put("imported", app.imported);
+                obj.put("prepared", app.prepared);
                 array.put(obj);
             }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -126,6 +128,7 @@ public final class AddedAppsStore {
                         existing.fileName,
                         existing.abiUnsupported);
                 renamed.imported = existing.imported;
+                renamed.prepared = existing.prepared;
                 renamed.vmSizeBytes = existing.vmSizeBytes;
                 apps.set(i, renamed);
                 save(context, apps);
