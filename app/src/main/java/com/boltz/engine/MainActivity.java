@@ -1,14 +1,18 @@
 package com.boltz.engine;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,10 +46,18 @@ public class MainActivity extends Activity {
     private boolean launchingUi;
     private long launchingUntilUi;
     private String launchingLabel;
+    private boolean launchCallbackDone;
+    private final Handler launchHandler = new Handler(Looper.getMainLooper());
+    private final Runnable launchUnblockRunnable = () -> releaseLaunchIfReady();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BoltzSettings.needsUnlock(this)) {
+            startActivity(new Intent(this, PinLockActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_main);
 
         status = findViewById(R.id.status_text);
@@ -65,6 +77,11 @@ public class MainActivity extends Activity {
             @Override
             public void onRemove(AppEntry app) {
                 removeApp(app);
+            }
+
+            @Override
+            public void onEdit(AppEntry app) {
+                showRenameDialog(app);
             }
         });
 
@@ -88,6 +105,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (BoltzSettings.needsUnlock(this)) {
+            startActivity(new Intent(this, PinLockActivity.class));
+            finish();
+            return;
+        }
         reloadAddedApps();
     }
 
@@ -107,6 +129,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             for (AppEntry app : apps) {
                 app.imported = BoltzBackend.isImported(app);
+                app.vmSizeBytes = app.imported ? BoltzBackend.measureVmSize(app.packageName) : 0L;
             }
             runOnUiThread(() -> {
                 adapter.notifyDataSetChanged();
@@ -151,33 +174,115 @@ public class MainActivity extends Activity {
     private void openApp(AppEntry app) {
         long now = System.currentTimeMillis();
         if (launchingUi && now < launchingUntilUi) {
-            String message = "Already starting: " + launchingLabel + " — please wait…";
+            String message = "LAUNCHING: " + launchingLabel + " — clicks blocked, please wait…";
             setStatus(message);
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
             BoltzLog.i(TAG, "Open blocked while launching: " + app.packageName);
             return;
         }
         launchingUi = true;
-        launchingUntilUi = now + 8000L;
+        launchCallbackDone = false;
+        launchingUntilUi = now + 6000L;
         launchingLabel = app.label;
-        adapter.setLaunchBlocked(true);
+        setAppActionsBlocked(true);
+        launchHandler.removeCallbacks(launchUnblockRunnable);
+        launchHandler.postDelayed(launchUnblockRunnable, 6000L);
 
-        setStatus("Opening " + app.label + "...");
+        setStatus("LAUNCHING: " + app.label + " — clicks blocked, please wait…");
         BoltzLog.i(TAG, "Open requested: " + app.packageName);
         BoltzBackend.openApp(app, (success, message) -> {
-            launchingUi = false;
-            adapter.setLaunchBlocked(false);
+            launchCallbackDone = true;
             setStatus(message);
             BoltzLog.i(TAG, "Open result: " + success + " " + message);
             if (success) {
                 app.imported = true;
                 AddedAppsStore.save(this, apps);
                 adapter.notifyDataSetChanged();
+                new Thread(() -> {
+                    app.vmSizeBytes = BoltzBackend.measureVmSize(app.packageName);
+                    runOnUiThread(() -> adapter.notifyDataSetChanged());
+                }, "boltz-vmsize").start();
+            }
+            releaseLaunchIfReady();
+        });
+    }
+
+    private void releaseLaunchIfReady() {
+        if (!launchingUi) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (launchCallbackDone && now >= launchingUntilUi) {
+            launchingUi = false;
+            launchingLabel = null;
+            setAppActionsBlocked(false);
+        } else {
+            launchHandler.postDelayed(launchUnblockRunnable, 500L);
+        }
+    }
+
+    private void setAppActionsBlocked(boolean blocked) {
+        adapter.setLaunchBlocked(blocked);
+        View addPhone = findViewById(R.id.btn_add_phone);
+        View addFile = findViewById(R.id.btn_add_file);
+        if (addPhone != null) {
+            addPhone.setEnabled(!blocked);
+        }
+        if (addFile != null) {
+            addFile.setEnabled(!blocked);
+        }
+    }
+
+    private void removeApp(AppEntry app) {
+        if (launchingUi && System.currentTimeMillis() < launchingUntilUi) {
+            setStatus("LAUNCHING: " + launchingLabel + " — clicks blocked, please wait…");
+            return;
+        }
+        setStatus("Checking Boltz copy size...");
+        new Thread(() -> {
+            boolean imported = BoltzBackend.isImported(app);
+            long size = imported ? BoltzBackend.measureVmSize(app.packageName) : 0L;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                AlertDialog.Builder builder = new AlertDialog.Builder(this);
+                builder.setTitle("REMOVE " + app.label);
+                if (imported) {
+                    builder.setMessage(app.packageName
+                            + "\nBoltz copy size: " + BoltzBackend.formatBytes(size)
+                            + "\n\nDeleting the Boltz copy also deletes this app's data/saves inside Boltz. "
+                            + "The copy on your phone is not touched.");
+                    builder.setPositiveButton("DELETE BOLTZ COPY", (d, w) -> deleteAppCopy(app));
+                    builder.setNeutralButton("KEEP COPY", (d, w) ->
+                            removeFromListOnly(app, "Removed from My Apps (Boltz copy kept): " + app.label));
+                } else {
+                    builder.setMessage(app.packageName
+                            + "\n\nNo Boltz copy installed. Remove from My Apps list only?");
+                    builder.setPositiveButton("REMOVE", (d, w) ->
+                            removeFromListOnly(app, "Removed from My Apps: " + app.label));
+                }
+                builder.setNegativeButton("CANCEL", null);
+                builder.show();
+            });
+        }, "boltz-remove-check").start();
+    }
+
+    private void deleteAppCopy(AppEntry app) {
+        setStatus("Deleting Boltz copy: " + app.label + "...");
+        BoltzLog.i(TAG, "Delete copy requested: " + app.packageName);
+        BoltzBackend.removeAppCompletely(app, (success, message) -> {
+            BoltzLog.i(TAG, "Delete copy result: " + success + " " + message);
+            if (success) {
+                removeFromListOnly(app, message);
+            } else {
+                setStatus(message);
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
             }
         });
     }
 
-    private void removeApp(AppEntry app) {
+    private void removeFromListOnly(AppEntry app, String statusMessage) {
         AddedAppsStore.remove(this, app);
         MenuHtmlStore.deleteApp(this, app.packageName);
         BoltzSettings.setAppMenuHtmlName(this, app.packageName, null);
@@ -185,8 +290,49 @@ public class MainActivity extends Activity {
         apps.remove(app);
         adapter.notifyDataSetChanged();
         updateHomeUi();
-        setStatus("Removed from My Apps: " + app.label);
+        setStatus(statusMessage);
         BoltzLog.i(TAG, "Removed from My Apps: " + app.packageName);
+    }
+
+    private void showRenameDialog(AppEntry app) {
+        if (launchingUi && System.currentTimeMillis() < launchingUntilUi) {
+            setStatus("LAUNCHING: " + launchingLabel + " — clicks blocked, please wait…");
+            return;
+        }
+        EditText input = new EditText(this);
+        input.setText(app.label);
+        input.setSelection(app.label == null ? 0 : app.label.length());
+        input.setSingleLine(true);
+
+        new AlertDialog.Builder(this)
+                .setTitle("EDIT NAME")
+                .setMessage(app.packageName)
+                .setView(input)
+                .setPositiveButton("SAVE", (d, w) -> {
+                    String newName = input.getText().toString().trim();
+                    if (newName.isEmpty()) {
+                        Toast.makeText(this, "Name cannot be empty", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (AddedAppsStore.updateLabel(this, app, newName)) {
+                        int index = apps.indexOf(app);
+                        if (index >= 0) {
+                            AppEntry renamed = new AppEntry(
+                                    newName, app.packageName, app.split, app.sourceType,
+                                    app.fileUri, app.fileName, app.abiUnsupported);
+                            renamed.imported = app.imported;
+                            renamed.vmSizeBytes = app.vmSizeBytes;
+                            apps.set(index, renamed);
+                        }
+                        adapter.notifyDataSetChanged();
+                        setStatus("Renamed to: " + newName);
+                        BoltzLog.i(TAG, "Renamed " + app.packageName + " -> " + newName);
+                    } else {
+                        Toast.makeText(this, "Rename failed", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
     }
 
     private void pickApkFile() {
@@ -279,16 +425,16 @@ public class MainActivity extends Activity {
                 return null;
             }
 
-            String label = displayName;
+            String label = stripApkExtension(displayName);
             boolean split = false;
             if (info.applicationInfo != null) {
-                // For very large APKs, avoid loadLabel() resource work; the
-                // file name is a safe label and avoids a heavy parse.
-                if (copiedSize <= 20L * 1024 * 1024) {
+                try {
                     CharSequence loaded = info.applicationInfo.loadLabel(packageManager);
                     if (loaded != null && loaded.length() > 0) {
                         label = loaded.toString();
                     }
+                } catch (Throwable ignored) {
+                    // Keep the stripped file name as the display label.
                 }
                 split = info.applicationInfo.splitSourceDirs != null
                         && info.applicationInfo.splitSourceDirs.length > 0;
@@ -311,6 +457,17 @@ public class MainActivity extends Activity {
                 tempFile.delete();
             }
         }
+    }
+
+    private static String stripApkExtension(String name) {
+        if (name == null) {
+            return "";
+        }
+        String lower = name.toLowerCase(java.util.Locale.US);
+        if (lower.endsWith(".apk")) {
+            return name.substring(0, name.length() - 4);
+        }
+        return name;
     }
 
     private long queryFileSize(Uri uri) {

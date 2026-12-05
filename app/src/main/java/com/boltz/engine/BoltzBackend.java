@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.core.env.BEnvironment;
 import top.niunaijun.blackbox.entity.pm.InstallResult;
 
 /**
@@ -69,6 +70,116 @@ public final class BoltzBackend {
             BoltzLog.w(IMPORT_TAG, "isImported failed: " + error.getMessage());
             return false;
         }
+    }
+
+    /** Total bytes used by this package's copy inside the VM (APK + libs + guest data). */
+    public static long measureVmSize(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return 0L;
+        }
+        long total = 0L;
+        try {
+            total += dirSize(BEnvironment.getAppDir(packageName));
+            total += dirSize(BEnvironment.getDataDir(packageName, USER_ID));
+            total += dirSize(BEnvironment.getDeDataDir(packageName, USER_ID));
+            total += dirSize(BEnvironment.getExternalDataDir(packageName, USER_ID));
+        } catch (Throwable error) {
+            BoltzLog.w(IMPORT_TAG, "measureVmSize failed pkg=" + packageName + ": " + error.getMessage());
+        }
+        return total;
+    }
+
+    private static long dirSize(File dir) {
+        if (dir == null || !dir.exists()) {
+            return 0L;
+        }
+        long total = 0L;
+        java.util.ArrayDeque<File> stack = new java.util.ArrayDeque<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        stack.push(dir);
+        while (!stack.isEmpty()) {
+            File current = stack.pop();
+            try {
+                String canonical = current.getCanonicalPath();
+                if (!seen.add(canonical)) {
+                    continue;
+                }
+            } catch (Throwable ignored) {
+                // Fall through with the plain path.
+            }
+            if (current.isDirectory()) {
+                File[] children = current.listFiles();
+                if (children != null) {
+                    for (File child : children) {
+                        stack.push(child);
+                    }
+                }
+            } else if (current.isFile()) {
+                total += current.length();
+            }
+        }
+        return total;
+    }
+
+    public static String formatBytes(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        long kb = bytes / 1024L;
+        if (kb < 1024L) {
+            return kb + " KB";
+        }
+        long mb = bytes / (1024L * 1024L);
+        if (mb < 1024L) {
+            return mb + " MB";
+        }
+        long gbTenths = (bytes * 10L) / (1024L * 1024L * 1024L);
+        return (gbTenths / 10) + "." + (gbTenths % 10) + " GB";
+    }
+
+    /**
+     * Fully removes an app's VM copy (uninstalls it from the box, deleting
+     * the copied APK/libs and guest data). The original app/file on the
+     * phone is never touched.
+     */
+    public static void removeAppCompletely(AppEntry app, Callback callback) {
+        EXECUTOR.execute(() -> {
+            boolean success;
+            String message;
+            String pkg = app == null ? null : app.packageName;
+            long sizeBefore = measureVmSize(pkg);
+            try {
+                BlackBoxCore core = BlackBoxCore.get();
+                boolean installed = !isBlank(pkg) && isImported(app);
+                BoltzLog.i("REMOVE", "deleting VM copy pkg=" + pkg
+                        + " installed=" + installed + " size=" + formatBytes(sizeBefore));
+                if (installed) {
+                    core.uninstallPackageAsUser(pkg, USER_ID);
+                }
+                core.clearSplitSourceDirs(pkg);
+                boolean stillInstalled = isImported(app);
+                if (stillInstalled) {
+                    success = false;
+                    message = "Delete failed: Boltz copy still installed: " + app.label;
+                    BoltzLog.e("REMOVE", "still installed after uninstall pkg=" + pkg, null);
+                } else {
+                    success = true;
+                    message = installed
+                            ? "Removed and Boltz copy deleted (freed ~" + formatBytes(sizeBefore) + ")"
+                            : "Removed from My Apps (no Boltz copy was installed)";
+                    BoltzLog.i("REMOVE", "deleted VM copy pkg=" + pkg + " freed=" + formatBytes(sizeBefore));
+                }
+            } catch (Throwable error) {
+                BoltzLog.e("REMOVE", "removeAppCompletely failed pkg=" + pkg, error);
+                success = false;
+                message = "Delete failed: " + error.getMessage();
+            }
+            post(callback, success, message);
+        });
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     /** Imports (only) an app into the VM. Does not launch it. */

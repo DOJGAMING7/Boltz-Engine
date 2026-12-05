@@ -106,4 +106,32 @@ public final class AddedAppsStore {
         apps.removeIf(existing -> keyFor(existing).equals(key));
         save(context, apps);
     }
+
+    /** Replaces the display label of the stored entry with the same identity. */
+    public static boolean updateLabel(Context context, AppEntry entry, String newLabel) {
+        if (entry == null || newLabel == null || newLabel.trim().isEmpty()) {
+            return false;
+        }
+        List<AppEntry> apps = load(context);
+        String key = keyFor(entry);
+        for (int i = 0; i < apps.size(); i++) {
+            AppEntry existing = apps.get(i);
+            if (keyFor(existing).equals(key)) {
+                AppEntry renamed = new AppEntry(
+                        newLabel.trim(),
+                        existing.packageName,
+                        existing.split,
+                        existing.sourceType,
+                        existing.fileUri,
+                        existing.fileName,
+                        existing.abiUnsupported);
+                renamed.imported = existing.imported;
+                renamed.vmSizeBytes = existing.vmSizeBytes;
+                apps.set(i, renamed);
+                save(context, apps);
+                return true;
+            }
+        }
+        return false;
+    }
 }

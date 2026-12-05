@@ -17,6 +17,8 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
         void onOpen(AppEntry app);
 
         void onRemove(AppEntry app);
+
+        void onEdit(AppEntry app);
     }
 
     private final LayoutInflater inflater;
@@ -47,17 +49,22 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
         Button install = convertView.findViewById(R.id.btn_install_app);
         Button open = convertView.findViewById(R.id.btn_open_app);
         Button remove = convertView.findViewById(R.id.btn_remove_app);
+        Button edit = convertView.findViewById(R.id.btn_edit_app);
 
         label.setText(app == null ? "" : app.label);
         packageName.setText(app == null || app.packageName == null ? "" : app.packageName);
         meta.setText(buildMeta(app));
 
         if (app != null) {
-            install.setEnabled(!app.imported && !app.abiUnsupported);
+            install.setEnabled(!launchBlocked && !app.imported && !app.abiUnsupported);
             install.setText(app.abiUnsupported && !app.imported
                     ? "NO 32-BIT"
                     : (app.imported ? "INSTALLED" : "INSTALL"));
             open.setEnabled(!launchBlocked);
+            remove.setEnabled(!launchBlocked);
+            if (edit != null) {
+                edit.setEnabled(!launchBlocked);
+            }
             install.setOnClickListener(v -> {
                 if (listener != null) {
                     listener.onInstall(app);
@@ -73,6 +80,13 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
                     listener.onRemove(app);
                 }
             });
+            if (edit != null) {
+                edit.setOnClickListener(v -> {
+                    if (listener != null) {
+                        listener.onEdit(app);
+                    }
+                });
+            }
         }
         return convertView;
     }
@@ -90,6 +104,25 @@ public final class HomeAppAdapter extends ArrayAdapter<AppEntry> {
             result.append("  •  32-BIT ONLY — NOT SUPPORTED");
         }
         result.append(app.imported ? "  •  IMPORTED" : "  •  NOT IMPORTED");
+        if (app.imported && app.vmSizeBytes > 0) {
+            result.append("  •  BOLTZ COPY ").append(formatBytes(app.vmSizeBytes));
+        }
         return result.toString();
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        long kb = bytes / 1024L;
+        if (kb < 1024L) {
+            return kb + " KB";
+        }
+        long mb = bytes / (1024L * 1024L);
+        if (mb < 1024L) {
+            return mb + " MB";
+        }
+        long gbTenths = (bytes * 10L) / (1024L * 1024L * 1024L);
+        return (gbTenths / 10) + "." + (gbTenths % 10) + " GB";
     }
 }

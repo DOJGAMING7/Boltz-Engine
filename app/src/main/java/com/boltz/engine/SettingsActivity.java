@@ -45,6 +45,9 @@ public class SettingsActivity extends Activity {
     private Switch htmlSwitch;
     private Switch bgSwitch;
     private TextView bgStatus;
+    private Switch pinSwitch;
+    private TextView pinStatusText;
+    private Button changePinButton;
     private LinearLayout selectedAppsContainer;
     private TextView globalHtmlStatus;
 
@@ -54,6 +57,11 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BoltzSettings.needsUnlock(this)) {
+            startActivity(new Intent(this, PinLockActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_settings);
 
         urlInput = findViewById(R.id.worker_url_input);
@@ -63,6 +71,9 @@ public class SettingsActivity extends Activity {
         htmlSwitch = findViewById(R.id.float_html_switch);
         bgSwitch = findViewById(R.id.bg_process_switch);
         bgStatus = findViewById(R.id.bg_process_status);
+        pinSwitch = findViewById(R.id.pin_lock_switch);
+        pinStatusText = findViewById(R.id.pin_status_text);
+        changePinButton = findViewById(R.id.btn_change_pin);
         selectedAppsContainer = findViewById(R.id.selected_apps_container);
         globalHtmlStatus = findViewById(R.id.global_html_status);
 
@@ -87,7 +98,9 @@ public class SettingsActivity extends Activity {
         masterSwitch.setChecked(BoltzSettings.isFloatMasterEnabled(this));
         htmlSwitch.setChecked(BoltzSettings.isMenuHtmlWebViewEnabled(this));
         bgSwitch.setChecked(BoltzSettings.isBgCaptureEnabled(this));
+        pinSwitch.setChecked(BoltzSettings.isPinEnabled(this));
         suppressMasterListener = false;
+        updatePinUi();
         masterSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (suppressMasterListener) {
                 return;
@@ -114,6 +127,21 @@ public class SettingsActivity extends Activity {
             Toast.makeText(this, isChecked ? "Live background capture ON (30s)"
                     : "Live background capture OFF", Toast.LENGTH_SHORT).show();
             updateBgStatus();
+        });
+        pinSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressMasterListener) {
+                return;
+            }
+            // Actual state changes only after the PIN flow completes;
+            // onResume refreshes these switches from stored settings.
+            startPinMode(isChecked ? PinLockActivity.MODE_SETUP : PinLockActivity.MODE_REMOVE);
+        });
+        changePinButton.setOnClickListener(view -> {
+            if (BoltzSettings.isPinEnabled(this)) {
+                startPinMode(PinLockActivity.MODE_CHANGE);
+            } else {
+                startPinMode(PinLockActivity.MODE_SETUP);
+            }
         });
 
         findViewById(R.id.btn_upload_global_html).setOnClickListener(view ->
@@ -144,7 +172,11 @@ public class SettingsActivity extends Activity {
         if (bgSwitch != null) {
             bgSwitch.setChecked(BoltzSettings.isBgCaptureEnabled(this));
         }
+        if (pinSwitch != null) {
+            pinSwitch.setChecked(BoltzSettings.isPinEnabled(this));
+        }
         suppressMasterListener = false;
+        updatePinUi();
         updateBgStatus();
         updateGlobalHtmlStatus();
         populateSelectedApps();
@@ -319,6 +351,22 @@ public class SettingsActivity extends Activity {
                 populateSelectedApps();
             });
         }, "boltz-menu-html").start();
+    }
+
+    private void startPinMode(String mode) {
+        Intent intent = new Intent(this, PinLockActivity.class);
+        intent.putExtra(PinLockActivity.EXTRA_MODE, mode);
+        startActivity(intent);
+    }
+
+    private void updatePinUi() {
+        if (pinStatusText == null || changePinButton == null) {
+            return;
+        }
+        boolean on = BoltzSettings.isPinEnabled(this);
+        pinStatusText.setText(on ? "PIN is ON (4-digit)" : "PIN is OFF");
+        changePinButton.setEnabled(on);
+        changePinButton.setAlpha(on ? 1f : 0.4f);
     }
 
     private void updateBgStatus() {

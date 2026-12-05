@@ -137,6 +137,15 @@
                 android:text="REMOVE"
                 android:textColor="#FFFFFF" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_edit_app"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#222222"
+            android:text="EDIT NAME"
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
 </LinearLayout>

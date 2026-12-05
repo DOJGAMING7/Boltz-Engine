@@ -49,7 +49,7 @@ public final class BoltzLog {
                 return "No logs yet.";
             }
             try {
-                String tail = readTail(logFile, 512 * 1024);
+                String tail = readTail(logFile, 256 * 1024);
                 return tail == null || tail.isEmpty() ? "No logs yet." : tail;
             } catch (Throwable error) {
                 return "Could not read log: " + error.getMessage();
@@ -104,11 +104,20 @@ public final class BoltzLog {
         if (files == null) {
             return "";
         }
+        // Newest crash first, and only the latest few files, so the Crash
+        // Logs view stays light and scrollable.
+        java.util.Arrays.sort(files, (a, b) ->
+                Long.compare(b.lastModified(), a.lastModified()));
         StringBuilder result = new StringBuilder();
+        int shown = 0;
         for (File file : files) {
             if (file == null || file.isDirectory()) {
                 continue;
             }
+            if (shown >= 10) {
+                break;
+            }
+            shown++;
             result.append("=== ").append(file.getName()).append(" ===\n");
             String content = readFile(file);
             result.append(content == null ? "(could not read)" : content);
@@ -119,8 +128,8 @@ public final class BoltzLog {
 
     private static String readFile(File file) {
         try {
-            if (file.length() > 256 * 1024) {
-                String tail = readTail(file, 256 * 1024);
+            if (file.length() > 128 * 1024) {
+                String tail = readTail(file, 128 * 1024);
                 return tail == null || tail.isEmpty() ? "(empty crash log)" : tail;
             }
             StringBuilder result = new StringBuilder();

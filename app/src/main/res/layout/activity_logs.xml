@@ -67,43 +67,6 @@
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- LATEST RAW SNAPSHOT BOX -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="150dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/box_border"
-        android:orientation="vertical"
-        android:padding="8dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="LATEST RAW SNAPSHOT"
-            android:textColor="#888888"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="6dp"
-            android:layout_weight="1"
-            android:background="#111111">
-
-            <TextView
-                android:id="@+id/latest_raw_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:padding="8dp"
-                android:text="No snapshot captured yet."
-                android:textColor="#FFFFFF"
-                android:textIsSelectable="true"
-                android:textSize="11sp" />
-        </ScrollView>
-    </LinearLayout>
-
     <!-- LIVE PROCESSING BOX -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -151,50 +114,13 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:fontFamily="monospace"
-            android:text="Last background run: -&#10;Interval: 30s&#10;Auto-refresh: while LOGS is open&#10;Log size: -"
+            android:text="App: -&#10;State: OFF&#10;PID: -&#10;Memory: -&#10;Last app: -&#10;Last capture: -&#10;Background: OFF"
             android:textColor="#BDBDBD"
             android:textIsSelectable="true"
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- CAPTURE HISTORY BOX -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="140dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/box_border"
-        android:orientation="vertical"
-        android:padding="8dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="CAPTURE HISTORY"
-            android:textColor="#888888"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="6dp"
-            android:layout_weight="1"
-            android:background="#111111">
-
-            <TextView
-                android:id="@+id/capture_history_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:padding="8dp"
-                android:text="No history yet."
-                android:textColor="#FFFFFF"
-                android:textIsSelectable="true"
-                android:textSize="11sp" />
-        </ScrollView>
-    </LinearLayout>
-
-    <!-- ACTIONS BOX -->
+    <!-- LOG ACTIONS BOX -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -221,7 +147,7 @@
                 android:id="@+id/btn_share_log"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
+                android:layout_marginEnd="3dp"
                 android:layout_weight="1"
                 android:backgroundTint="#222222"
                 android:text="SHARE"
@@ -231,41 +157,34 @@
                 android:id="@+id/btn_clear_log"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginEnd="4dp"
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
                 android:layout_weight="1"
                 android:backgroundTint="#222222"
                 android:text="CLEAR"
                 android:textColor="#FFFFFF" />
 
             <Button
+                android:id="@+id/btn_jump_bottom"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="BOTTOM"
+                android:textColor="#FFFFFF" />
+
+            <Button
                 android:id="@+id/btn_close_log"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3dp"
                 android:layout_weight="1"
                 android:backgroundTint="#222222"
                 android:text="CLOSE"
                 android:textColor="#FFFFFF" />
         </LinearLayout>
-    </LinearLayout>
-
-    <!-- GOOGLE PLAY SERVICES BOX -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/box_border"
-        android:orientation="vertical"
-        android:padding="8dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="GOOGLE PLAY SERVICES"
-            android:textColor="#888888"
-            android:textSize="11sp"
-            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btn_install_gms"
@@ -277,12 +196,11 @@
             android:textColor="#FFFFFF" />
     </LinearLayout>
 
-    <!-- BOLTZ LOG BOX -->
+    <!-- LOG TABS BOX -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="0dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:layout_weight="1"
         android:background="@drawable/box_border"
         android:orientation="vertical"
         android:padding="8dp">
@@ -290,16 +208,78 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="BOLTZ LOG"
+            android:text="LOG VIEW"
             android:textColor="#888888"
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <ScrollView
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="0dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/tab_btn_log"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:backgroundTint="#FFFFFF"
+                android:text="BOLTZ LOG"
+                android:textColor="#000000"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/tab_btn_crash"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="CRASH"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/tab_btn_raw"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="RAW"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/tab_btn_history"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="HISTORY"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- LOG PANELS -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:background="@drawable/box_border"
+        android:padding="8dp">
+
+        <ScrollView
+            android:id="@+id/panel_log"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="#111111">
 
             <TextView
@@ -312,32 +292,13 @@
                 android:textIsSelectable="true"
                 android:textSize="10sp" />
         </ScrollView>
-    </LinearLayout>
-
-    <!-- CRASH LOGS BOX -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:background="@drawable/box_border"
-        android:orientation="vertical"
-        android:padding="8dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="CRASH LOGS"
-            android:textColor="#888888"
-            android:textSize="11sp"
-            android:textStyle="bold" />
 
         <ScrollView
+            android:id="@+id/panel_crash"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="6dp"
-            android:layout_weight="1"
-            android:background="#111111">
+            android:layout_height="match_parent"
+            android:background="#111111"
+            android:visibility="gone">
 
             <TextView
                 android:id="@+id/crash_log_text"
@@ -349,6 +310,44 @@
                 android:textIsSelectable="true"
                 android:textSize="10sp" />
         </ScrollView>
-    </LinearLayout>
+
+        <ScrollView
+            android:id="@+id/panel_raw"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#111111"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/latest_raw_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:padding="8dp"
+                android:text="No snapshot captured yet."
+                android:textColor="#FFFFFF"
+                android:textIsSelectable="true"
+                android:textSize="11sp" />
+        </ScrollView>
+
+        <ScrollView
+            android:id="@+id/panel_history"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#111111"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/capture_history_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:padding="8dp"
+                android:text="No history yet."
+                android:textColor="#FFFFFF"
+                android:textIsSelectable="true"
+                android:textSize="11sp" />
+        </ScrollView>
+    </FrameLayout>
 
 </LinearLayout>

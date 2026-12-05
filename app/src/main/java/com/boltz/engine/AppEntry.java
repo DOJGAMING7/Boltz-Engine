@@ -12,6 +12,7 @@ public final class AppEntry {
     public final String fileName;
     public final boolean abiUnsupported;
     public boolean imported;
+    public long vmSizeBytes;
 
     public AppEntry(String label, String packageName) {
         this(label, packageName, false, SOURCE_PHONE, null, null);

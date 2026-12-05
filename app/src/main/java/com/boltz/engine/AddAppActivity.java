@@ -37,6 +37,11 @@ public class AddAppActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BoltzSettings.needsUnlock(this)) {
+            startActivity(new Intent(this, PinLockActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_add_app);
 
         status = findViewById(R.id.picker_status);

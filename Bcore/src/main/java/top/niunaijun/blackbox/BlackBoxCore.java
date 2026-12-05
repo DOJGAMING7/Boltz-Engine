@@ -154,6 +154,12 @@ public class BlackBoxCore extends ClientConfiguration {
         mSplitSourceDirs.put(packageName, splitSourceDirs);
     }
 
+    public void clearSplitSourceDirs(String packageName) {
+        if (packageName != null) {
+            mSplitSourceDirs.remove(packageName);
+        }
+    }
+
     public static int getHostUid() {
         return get().mHostUid;
     }

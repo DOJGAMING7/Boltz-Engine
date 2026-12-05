@@ -3,6 +3,7 @@ package com.boltz.engine;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -10,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.BufferedReader;
@@ -36,6 +38,20 @@ public class LogsActivity extends Activity {
     private TextView latestRawText;
     private TextView captureHistoryText;
     private Button installGmsButton;
+
+    private ScrollView logScroll;
+    private ScrollView crashScroll;
+    private ScrollView rawScroll;
+    private ScrollView historyScroll;
+    private Button tabLogButton;
+    private Button tabCrashButton;
+    private Button tabRawButton;
+    private Button tabHistoryButton;
+    private int currentTab;
+    private boolean followLog = true;
+    private boolean followCrash = true;
+    private boolean followRaw = true;
+    private boolean followHistory = true;
 
     private final Handler liveHandler = new Handler(Looper.getMainLooper());
     private int liveTick;
@@ -65,6 +81,11 @@ public class LogsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BoltzSettings.needsUnlock(this)) {
+            startActivity(new Intent(this, PinLockActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_logs);
 
         logText = findViewById(R.id.log_text);
@@ -77,6 +98,30 @@ public class LogsActivity extends Activity {
         liveDetails = findViewById(R.id.live_details);
         latestRawText = findViewById(R.id.latest_raw_text);
         captureHistoryText = findViewById(R.id.capture_history_text);
+        logScroll = findViewById(R.id.panel_log);
+        crashScroll = findViewById(R.id.panel_crash);
+        rawScroll = findViewById(R.id.panel_raw);
+        historyScroll = findViewById(R.id.panel_history);
+        tabLogButton = findViewById(R.id.tab_btn_log);
+        tabCrashButton = findViewById(R.id.tab_btn_crash);
+        tabRawButton = findViewById(R.id.tab_btn_raw);
+        tabHistoryButton = findViewById(R.id.tab_btn_history);
+
+        logScroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
+                followLog = !v.canScrollVertically(1));
+        crashScroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
+                followCrash = !v.canScrollVertically(1));
+        rawScroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
+                followRaw = !v.canScrollVertically(1));
+        historyScroll.setOnScrollChangeListener((v, x, y, ox, oy) ->
+                followHistory = !v.canScrollVertically(1));
+
+        tabLogButton.setOnClickListener(v -> showTab(0));
+        tabCrashButton.setOnClickListener(v -> showTab(1));
+        tabRawButton.setOnClickListener(v -> showTab(2));
+        tabHistoryButton.setOnClickListener(v -> showTab(3));
+        findViewById(R.id.btn_jump_bottom).setOnClickListener(v -> jumpToBottom());
+        showTab(0);
         Button share = findViewById(R.id.btn_share_log);
         Button clear = findViewById(R.id.btn_clear_log);
         Button close = findViewById(R.id.btn_close_log);
@@ -156,9 +201,11 @@ public class LogsActivity extends Activity {
 
     private void updateLatestRawAndHistory() {
         String raw = BoltzSettings.getLastSnapshotRaw(this);
-        latestRawText.setText(isBlank(raw) ? "No snapshot captured yet." : raw);
+        setPanelText(rawScroll, latestRawText,
+                isBlank(raw) ? "No snapshot captured yet." : raw, followRaw);
         String history = BoltzSettings.getCaptureHistory(this);
-        captureHistoryText.setText(isBlank(history) ? "No history yet." : history);
+        setPanelText(historyScroll, captureHistoryText,
+                isBlank(history) ? "No history yet." : history, followHistory);
     }
 
     private void refreshGmsButton() {
@@ -180,13 +227,66 @@ public class LogsActivity extends Activity {
         }, "boltz-gms-check").start();
     }
 
+    private void showTab(int tab) {
+        currentTab = tab;
+        logScroll.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        crashScroll.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        rawScroll.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
+        historyScroll.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
+        styleTabButton(tabLogButton, tab == 0);
+        styleTabButton(tabCrashButton, tab == 1);
+        styleTabButton(tabRawButton, tab == 2);
+        styleTabButton(tabHistoryButton, tab == 3);
+    }
+
+    private void styleTabButton(Button button, boolean selected) {
+        button.setBackgroundTintList(ColorStateList.valueOf(
+                selected ? Color.WHITE : Color.parseColor("#222222")));
+        button.setTextColor(selected ? Color.BLACK : Color.WHITE);
+    }
+
+    private void jumpToBottom() {
+        ScrollView active = currentTab == 0 ? logScroll
+                : currentTab == 1 ? crashScroll
+                : currentTab == 2 ? rawScroll : historyScroll;
+        active.post(() -> {
+            int bottom = Math.max(0, active.getChildAt(0).getHeight() - active.getHeight());
+            active.scrollTo(0, bottom);
+        });
+        if (currentTab == 0) {
+            followLog = true;
+        } else if (currentTab == 1) {
+            followCrash = true;
+        } else if (currentTab == 2) {
+            followRaw = true;
+        } else {
+            followHistory = true;
+        }
+    }
+
+    private void setPanelText(ScrollView scroll, TextView text, String value, boolean followBottom) {
+        int oldY = scroll.getScrollY();
+        text.setText(value);
+        scroll.post(() -> {
+            if (followBottom) {
+                View child = scroll.getChildAt(0);
+                int bottom = child == null
+                        ? 0
+                        : Math.max(0, child.getHeight() - scroll.getHeight());
+                scroll.scrollTo(0, bottom);
+            } else {
+                scroll.scrollTo(0, oldY);
+            }
+        });
+    }
+
     private void loadLogTexts() {
-        logText.setText(BoltzLog.readAll(this));
+        setPanelText(logScroll, logText, BoltzLog.readAll(this), followLog);
 
         String crashLogs = BoltzLog.readDirectory(BlackBoxCore.getContext(), "crash_logs");
-        crashLogText.setText(crashLogs == null || crashLogs.isEmpty()
-                ? "No crash logs yet."
-                : crashLogs);
+        setPanelText(crashScroll, crashLogText,
+                crashLogs == null || crashLogs.isEmpty() ? "No crash logs yet." : crashLogs,
+                followCrash);
     }
 
     private void updateLiveStatus() {

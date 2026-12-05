@@ -9,6 +9,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -34,6 +36,12 @@ public final class BoltzSettings {
     private static final String KEY_MENU_HTML_WEBVIEW = "menu_html_webview_enabled";
     private static final String KEY_BG_ENABLED = "bg_capture_enabled";
     private static final String KEY_LAST_BG_RUN = "last_bg_run_ts";
+    private static final String KEY_PIN_ENABLED = "pin_enabled";
+    private static final String KEY_PIN_HASH = "pin_hash";
+    private static final String KEY_PIN_SALT = "pin_salt";
+
+    /** True once the user has unlocked Boltz in this process. */
+    public static volatile boolean sessionUnlocked;
 
     private BoltzSettings() {
     }
@@ -504,6 +512,85 @@ public final class BoltzSettings {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    // ---- 4-digit PIN lock (no fingerprint) ----
+
+    public static boolean isPinEnabled(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_PIN_ENABLED, false)
+                && prefs.getString(KEY_PIN_HASH, null) != null;
+    }
+
+    public static boolean needsUnlock(Context context) {
+        return isPinEnabled(context) && !sessionUnlocked;
+    }
+
+    public static void setPin(Context context, String pin) {
+        byte[] salt = new byte[16];
+        new SecureRandom().nextBytes(salt);
+        String saltHex = bytesToHex(salt);
+        String hashHex = bytesToHex(sha256(saltHex + ":" + pin));
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_PIN_ENABLED, true)
+                .putString(KEY_PIN_SALT, saltHex)
+                .putString(KEY_PIN_HASH, hashHex)
+                .apply();
+    }
+
+    public static boolean verifyPin(Context context, String pin) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String saltHex = prefs.getString(KEY_PIN_SALT, null);
+        String expectedHex = prefs.getString(KEY_PIN_HASH, null);
+        if (saltHex == null || expectedHex == null || pin == null) {
+            return false;
+        }
+        byte[] expected = hexToBytes(expectedHex);
+        byte[] actual = sha256(saltHex + ":" + pin);
+        return expected != null && MessageDigest.isEqual(expected, actual);
+    }
+
+    public static void clearPin(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_PIN_ENABLED)
+                .remove(KEY_PIN_HASH)
+                .remove(KEY_PIN_SALT)
+                .apply();
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable error) {
+            return new byte[0];
+        }
+    }
+
+    private static String bytesToHex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            result.append(String.format("%02x", b & 0xff));
+        }
+        return result.toString();
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        if (hex == null || (hex.length() % 2) != 0) {
+            return null;
+        }
+        byte[] result = new byte[hex.length() / 2];
+        for (int i = 0; i < result.length; i++) {
+            int hi = Character.digit(hex.charAt(i * 2), 16);
+            int lo = Character.digit(hex.charAt(i * 2 + 1), 16);
+            if (hi < 0 || lo < 0) {
+                return null;
+            }
+            result[i] = (byte) ((hi << 4) + lo);
+        }
+        return result;
     }
 
     /** Returns a normalized base URL (no trailing slash), or null if invalid. */
