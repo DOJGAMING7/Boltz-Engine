@@ -14,70 +14,161 @@
         android:textSize="20sp"
         android:textStyle="bold" />
 
+    <!-- ACTIONS BOX -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:orientation="horizontal">
+        android:background="@drawable/box_border"
+        android:orientation="vertical"
+        android:padding="8dp">
 
-        <Button
-            android:id="@+id/btn_share_log"
-            android:layout_width="0dp"
+        <TextView
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:backgroundTint="#222222"
-            android:text="SHARE"
-            android:textColor="#FFFFFF" />
+            android:text="LOG ACTIONS"
+            android:textColor="#888888"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btn_clear_log"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:backgroundTint="#222222"
-            android:text="CLEAR"
-            android:textColor="#FFFFFF" />
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btn_close_log"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_weight="1"
-            android:backgroundTint="#222222"
-            android:text="CLOSE"
-            android:textColor="#FFFFFF" />
+            <Button
+                android:id="@+id/btn_share_log"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="SHARE"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btn_clear_log"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="CLEAR"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btn_close_log"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#222222"
+                android:text="CLOSE"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
     </LinearLayout>
 
-    <Button
-        android:id="@+id/btn_install_gms"
+    <!-- GOOGLE PLAY SERVICES BOX -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:backgroundTint="#222222"
-        android:text="INSTALL GMS"
-        android:textColor="#FFFFFF" />
-
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="#111111">
+        android:background="@drawable/box_border"
+        android:orientation="vertical"
+        android:padding="8dp">
 
         <TextView
-            android:id="@+id/log_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="GOOGLE PLAY SERVICES"
+            android:textColor="#888888"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_install_gms"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:padding="8dp"
-            android:textColor="#FFFFFF"
-            android:textIsSelectable="true"
-            android:textSize="10sp" />
-    </ScrollView>
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#222222"
+            android:text="INSTALL GMS"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- BOLTZ LOG BOX -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:background="@drawable/box_border"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="BOLTZ LOG"
+            android:textColor="#888888"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:background="#111111">
+
+            <TextView
+                android:id="@+id/log_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:padding="8dp"
+                android:textColor="#FFFFFF"
+                android:textIsSelectable="true"
+                android:textSize="10sp" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- CRASH LOGS BOX -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:background="@drawable/box_border"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="CRASH LOGS"
+            android:textColor="#888888"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:background="#111111">
+
+            <TextView
+                android:id="@+id/crash_log_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:padding="8dp"
+                android:textColor="#FFFFFF"
+                android:textIsSelectable="true"
+                android:textSize="10sp" />
+        </ScrollView>
+    </LinearLayout>
 
 </LinearLayout>

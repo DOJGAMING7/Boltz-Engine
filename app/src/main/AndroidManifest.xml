@@ -24,5 +24,9 @@
         <activity
             android:name=".LogsActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".AddAppActivity"
+            android:exported="false" />
     </application>
 </manifest>

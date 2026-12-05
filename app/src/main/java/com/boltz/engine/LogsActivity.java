@@ -10,6 +10,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 
 public class LogsActivity extends Activity {
     private TextView logText;
+    private TextView crashLogText;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -17,6 +18,7 @@ public class LogsActivity extends Activity {
         setContentView(R.layout.activity_logs);
 
         logText = findViewById(R.id.log_text);
+        crashLogText = findViewById(R.id.crash_log_text);
         Button share = findViewById(R.id.btn_share_log);
         Button clear = findViewById(R.id.btn_clear_log);
         Button close = findViewById(R.id.btn_close_log);
@@ -28,7 +30,7 @@ public class LogsActivity extends Activity {
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT, "Boltz Engine logs");
-            send.putExtra(Intent.EXTRA_TEXT, logText.getText().toString());
+            send.putExtra(Intent.EXTRA_TEXT, buildShareText());
             startActivity(Intent.createChooser(send, "Share Boltz logs"));
         });
 
@@ -53,13 +55,21 @@ public class LogsActivity extends Activity {
         close.setOnClickListener(view -> finish());
     }
 
+    private String buildShareText() {
+        StringBuilder content = new StringBuilder();
+        content.append("=== BOLTZ LOG ===\n");
+        content.append(logText.getText().toString());
+        content.append("\n=== CRASH LOGS ===\n");
+        content.append(crashLogText.getText().toString());
+        return content.toString();
+    }
+
     private void loadLog() {
-        StringBuilder content = new StringBuilder(BoltzLog.readAll(this));
+        logText.setText(BoltzLog.readAll(this));
+
         String crashLogs = BoltzLog.readDirectory(BlackBoxCore.getContext(), "crash_logs");
-        if (crashLogs != null && !crashLogs.isEmpty()) {
-            content.append("\n=== BOLTZ CRASH LOGS DIRECTORY ===\n");
-            content.append(crashLogs);
-        }
-        logText.setText(content.toString());
+        crashLogText.setText(crashLogs == null || crashLogs.isEmpty()
+                ? "No crash logs yet."
+                : crashLogs);
     }
 }

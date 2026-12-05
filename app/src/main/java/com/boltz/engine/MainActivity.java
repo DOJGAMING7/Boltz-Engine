@@ -2,29 +2,41 @@ package com.boltz.engine;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.View;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
-import top.niunaijun.blackbox.core.GmsCore;
-
+/**
+ * APPS tab (Boltz Home).
+ *
+ * Home shows ONLY apps the user added (see AddedAppsStore). It never
+ * auto-lists every phone app and row taps never auto-launch.
+ * Use ADD FROM PHONE (picker) or INSTALL FROM FILE (SAF) to add apps,
+ * then INSTALL / OPEN / REMOVE per app row.
+ */
 public class MainActivity extends Activity {
     private static final String TAG = "APPS";
+    private static final int REQUEST_PICK_APK = 100;
 
     private final List<AppEntry> apps = new ArrayList<>();
-    private AppListAdapter adapter;
+    private HomeAppAdapter adapter;
     private TextView status;
-    private volatile boolean loading;
+    private TextView emptyText;
+    private TextView myAppsTitle;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -32,100 +44,251 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         status = findViewById(R.id.status_text);
-        adapter = new AppListAdapter(this, apps);
+        emptyText = findViewById(R.id.empty_text);
+        myAppsTitle = findViewById(R.id.my_apps_title);
+        adapter = new HomeAppAdapter(this, apps, new HomeAppAdapter.Listener() {
+            @Override
+            public void onInstall(AppEntry app) {
+                installApp(app);
+            }
+
+            @Override
+            public void onOpen(AppEntry app) {
+                openApp(app);
+            }
+
+            @Override
+            public void onRemove(AppEntry app) {
+                removeApp(app);
+            }
+        });
 
         ListView list = findViewById(R.id.app_list);
         list.setAdapter(adapter);
-        list.setOnItemClickListener((parent, view, position, id) -> openApp(apps.get(position)));
 
-        findViewById(R.id.btn_refresh).setOnClickListener(view -> loadApps());
-        findViewById(R.id.btn_logs).setOnClickListener(view ->
+        findViewById(R.id.tab_apps).setOnClickListener(view ->
+                setStatus("You are on the APPS tab."));
+        findViewById(R.id.tab_logs).setOnClickListener(view ->
                 startActivity(new Intent(this, LogsActivity.class)));
+        findViewById(R.id.tab_settings).setOnClickListener(view -> {
+            setStatus("SETTINGS page arrives in Step 8B.");
+            BoltzLog.i(TAG, "Settings tab tapped (Step 8B pending)");
+        });
 
-        loadApps();
+        findViewById(R.id.btn_add_phone).setOnClickListener(view ->
+                startActivity(new Intent(this, AddAppActivity.class)));
+        findViewById(R.id.btn_add_file).setOnClickListener(view -> pickApkFile());
+
+        reloadAddedApps();
     }
 
-    private void loadApps() {
-        if (loading) {
+    @Override
+    protected void onResume() {
+        super.onResume();
+        reloadAddedApps();
+    }
+
+    private void reloadAddedApps() {
+        List<AppEntry> loaded = AddedAppsStore.load(this);
+        apps.clear();
+        apps.addAll(loaded);
+        adapter.notifyDataSetChanged();
+        updateHomeUi();
+        refreshImportedStates();
+    }
+
+    private void refreshImportedStates() {
+        if (apps.isEmpty()) {
             return;
         }
-        loading = true;
-        status.setText("Loading installed apps...");
-
         new Thread(() -> {
-            List<AppEntry> loaded = queryLaunchableApps();
-            BoltzLog.i(TAG, "Found " + loaded.size() + " launchable apps");
+            for (AppEntry app : apps) {
+                app.imported = BoltzBackend.isImported(app);
+            }
             runOnUiThread(() -> {
-                apps.clear();
-                apps.addAll(loaded);
                 adapter.notifyDataSetChanged();
-                if (loaded.isEmpty()) {
-                    status.setText("No launchable apps found. Tap REFRESH.");
-                } else {
-                    status.setText(loaded.size() + " apps. Tap one to import + open.");
-                }
-                loading = false;
+                updateHomeUi();
             });
-        }, "boltz-app-list").start();
+        }, "boltz-imported-check").start();
     }
 
-    private List<AppEntry> queryLaunchableApps() {
-        PackageManager packageManager = getPackageManager();
-        Intent launcherIntent = new Intent(Intent.ACTION_MAIN);
-        launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-
-        List<ResolveInfo> resolved = packageManager.queryIntentActivities(launcherIntent, 0);
-        List<AppEntry> result = new ArrayList<>();
-        HashSet<String> seen = new HashSet<>();
-        Map<String, ApplicationInfo> installedMap = new HashMap<>();
-
-        try {
-            for (ApplicationInfo installedInfo : packageManager.getInstalledApplications(0)) {
-                installedMap.put(installedInfo.packageName, installedInfo);
-            }
-        } catch (Throwable ignored) {
-            // Fall back to no split info if the installed-apps query fails.
+    private void updateHomeUi() {
+        myAppsTitle.setText("MY APPS (" + apps.size() + ")");
+        emptyText.setVisibility(apps.isEmpty() ? View.VISIBLE : View.GONE);
+        if (apps.isEmpty()) {
+            setStatus("No apps added yet. Tap ADD FROM PHONE or INSTALL FROM FILE.");
         }
+    }
 
-        for (ResolveInfo resolveInfo : resolved) {
-            if (resolveInfo.activityInfo == null || resolveInfo.activityInfo.applicationInfo == null) {
-                continue;
-            }
-
-            ApplicationInfo applicationInfo = resolveInfo.activityInfo.applicationInfo;
-            String packageName = applicationInfo.packageName;
-            if (packageName == null
-                    || packageName.equals(getPackageName())
-                    || !seen.add(packageName)) {
-                continue;
-            }
-
-            CharSequence loadedLabel = resolveInfo.loadLabel(packageManager);
-            String label = loadedLabel == null ? packageName : loadedLabel.toString();
-
-            if (GmsCore.isGoogleAppOrService(packageName)) {
-                BoltzLog.i(TAG, "Skipping Google app package=" + packageName);
-                continue;
-            }
-
-            ApplicationInfo installedInfo = installedMap.get(packageName);
-            boolean split = installedInfo != null && installedInfo.splitSourceDirs != null
-                    && installedInfo.splitSourceDirs.length > 0;
-
-            result.add(new AppEntry(label, packageName, split));
+    private void setStatus(String text) {
+        if (status != null) {
+            status.setText(text);
         }
+    }
 
-        result.sort((left, right) ->
-                left.label.toLowerCase(Locale.US).compareTo(right.label.toLowerCase(Locale.US)));
-        return result;
+    private void installApp(AppEntry app) {
+        setStatus("Installing in Boltz: " + app.label + "...");
+        BoltzLog.i(TAG, "Install requested: " + app.packageName);
+        BoltzBackend.importApp(app, (success, message) -> {
+            setStatus(message);
+            BoltzLog.i(TAG, "Install result: " + success + " " + message);
+            if (success) {
+                app.imported = true;
+                AddedAppsStore.save(this, apps);
+                adapter.notifyDataSetChanged();
+            }
+        });
     }
 
     private void openApp(AppEntry app) {
-        status.setText("Opening " + app.label + "...");
+        setStatus("Opening " + app.label + "...");
         BoltzLog.i(TAG, "Open requested: " + app.packageName);
-        BoltzBackend.openInstalledApp(app, (success, message) -> {
-            status.setText(message);
+        BoltzBackend.openApp(app, (success, message) -> {
+            setStatus(message);
             BoltzLog.i(TAG, "Open result: " + success + " " + message);
+            if (success) {
+                app.imported = true;
+                AddedAppsStore.save(this, apps);
+                adapter.notifyDataSetChanged();
+            }
         });
+    }
+
+    private void removeApp(AppEntry app) {
+        AddedAppsStore.remove(this, app);
+        apps.remove(app);
+        adapter.notifyDataSetChanged();
+        updateHomeUi();
+        setStatus("Removed from My Apps: " + app.label);
+        BoltzLog.i(TAG, "Removed from My Apps: " + app.packageName);
+    }
+
+    private void pickApkFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/vnd.android.package-archive",
+                "application/octet-stream"
+        });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQUEST_PICK_APK);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_APK || resultCode != RESULT_OK || data == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (uri == null) {
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Throwable error) {
+            BoltzLog.w(TAG, "takePersistableUriPermission failed: " + error.getMessage());
+        }
+
+        setStatus("Reading selected file...");
+        new Thread(() -> {
+            AppEntry entry = createFileEntry(uri);
+            runOnUiThread(() -> {
+                if (entry == null) {
+                    setStatus("Could not read that APK file. Pick a valid .apk file.");
+                    Toast.makeText(this, "Could not read APK file", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                boolean added = AddedAppsStore.add(this, entry);
+                if (added) {
+                    apps.add(entry);
+                    adapter.notifyDataSetChanged();
+                    updateHomeUi();
+                    setStatus("Added from file: " + entry.label + ". Tap INSTALL to import it.");
+                    BoltzLog.i(TAG, "Added from file: " + entry.packageName + " uri=" + entry.fileUri);
+                } else {
+                    setStatus("That file is already in My Apps: " + entry.label);
+                }
+                refreshImportedStates();
+            });
+        }, "boltz-pick-file").start();
+    }
+
+    private AppEntry createFileEntry(Uri uri) {
+        String displayName = queryDisplayName(uri);
+        File tempFile = null;
+        try {
+            tempFile = new File(getCacheDir(), "picked_" + System.currentTimeMillis() + ".apk");
+            try (InputStream input = getContentResolver().openInputStream(uri);
+                 OutputStream output = new FileOutputStream(tempFile)) {
+                if (input == null) {
+                    return null;
+                }
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, read);
+                }
+            }
+
+            PackageManager packageManager = getPackageManager();
+            PackageInfo info = packageManager.getPackageArchiveInfo(tempFile.getAbsolutePath(), 0);
+            if (info == null || info.packageName == null) {
+                return null;
+            }
+
+            String label = displayName;
+            boolean split = false;
+            if (info.applicationInfo != null) {
+                CharSequence loaded = info.applicationInfo.loadLabel(packageManager);
+                if (loaded != null && loaded.length() > 0) {
+                    label = loaded.toString();
+                }
+                split = info.applicationInfo.splitSourceDirs != null
+                        && info.applicationInfo.splitSourceDirs.length > 0;
+            }
+            if (label == null || label.isEmpty()) {
+                label = info.packageName;
+            }
+
+            return new AppEntry(label, info.packageName, split,
+                    AppEntry.SOURCE_FILE, uri.toString(), displayName);
+        } catch (Throwable error) {
+            BoltzLog.e(TAG, "createFileEntry failed", error);
+            return null;
+        } finally {
+            if (tempFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+            }
+        }
+    }
+
+    private String queryDisplayName(Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    String name = cursor.getString(index);
+                    if (name != null && !name.isEmpty()) {
+                        return name;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through to uri name.
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+        String lastSegment = uri.getLastPathSegment();
+        return lastSegment == null ? "picked.apk" : lastSegment;
     }
 }

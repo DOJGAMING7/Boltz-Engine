@@ -1,5 +1,6 @@
 package com.boltz.engine;
 
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -34,18 +35,65 @@ public final class BoltzBackend {
         void onResult(boolean success, String message);
     }
 
+    public static boolean isImported(AppEntry app) {
+        try {
+            if (app == null || app.packageName == null || app.packageName.isEmpty()) {
+                return false;
+            }
+            return BlackBoxCore.get().isInstalled(app.packageName, USER_ID);
+        } catch (Throwable error) {
+            BoltzLog.w(IMPORT_TAG, "isImported failed: " + error.getMessage());
+            return false;
+        }
+    }
+
+    /** Imports (only) an app into the VM. Does not launch it. */
+    public static void importApp(AppEntry app, Callback callback) {
+        EXECUTOR.execute(() -> {
+            boolean success;
+            String message;
+            try {
+                BlackBoxCore core = BlackBoxCore.get();
+                boolean alreadyImported = isImported(app);
+                BoltzLog.i(IMPORT_TAG, "importApp package=" + app.packageName + " alreadyImported=" + alreadyImported);
+                if (alreadyImported) {
+                    success = true;
+                    message = "Already installed in Boltz: " + app.label;
+                } else {
+                    InstallResult result = doImport(core, app);
+                    success = result != null && result.success;
+                    String detail = result == null ? "null result" : result.msg;
+                    BoltzLog.i(IMPORT_TAG, "importApp package=" + app.packageName
+                            + " success=" + success + " msg=" + detail);
+                    message = success
+                            ? "Installed in Boltz: " + app.label
+                            : "Install failed: " + (detail == null ? "unknown error" : detail);
+                }
+            } catch (Throwable error) {
+                BoltzLog.e(IMPORT_TAG, "importApp failed for " + app.packageName, error);
+                success = false;
+                message = "Install failed: " + error.getMessage();
+            }
+            post(callback, success, message);
+        });
+    }
+
     public static void openInstalledApp(AppEntry app, Callback callback) {
+        openApp(app, callback);
+    }
+
+    public static void openApp(AppEntry app, Callback callback) {
         EXECUTOR.execute(() -> {
             boolean success = false;
             String message;
 
             try {
                 BlackBoxCore core = BlackBoxCore.get();
-                boolean alreadyImported = core.isInstalled(app.packageName, USER_ID);
+                boolean alreadyImported = isImported(app);
                 BoltzLog.i(IMPORT_TAG, "package=" + app.packageName + " alreadyImported=" + alreadyImported);
 
                 if (!alreadyImported) {
-                    InstallResult result = core.installPackageAsUser(app.packageName, USER_ID);
+                    InstallResult result = doImport(core, app);
                     boolean importSuccess = result != null && result.success;
                     String detail = result == null ? "null result" : result.msg;
                     BoltzLog.i(IMPORT_TAG, "package=" + app.packageName
@@ -133,6 +181,13 @@ public final class BoltzBackend {
 
             post(callback, ok, message);
         });
+    }
+
+    private static InstallResult doImport(BlackBoxCore core, AppEntry app) {
+        if (app.isFileSource() && app.fileUri != null) {
+            return core.installPackageAsUser(Uri.parse(app.fileUri), USER_ID);
+        }
+        return core.installPackageAsUser(app.packageName, USER_ID);
     }
 
     private static String readProcessStatus(int pid) {
