@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
@@ -21,6 +23,24 @@ public class LogsActivity extends Activity {
     private View rawStatusDot;
     private TextView rawStatusTitle;
     private TextView rawStatusDetails;
+    private View liveDot;
+    private TextView liveTitle;
+    private TextView liveDetails;
+
+    private final Handler liveHandler = new Handler(Looper.getMainLooper());
+    private int liveTick;
+    private final Runnable liveRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updateRawStatus();
+            updateLiveStatus();
+            liveTick++;
+            if (liveTick % 5 == 0) {
+                loadLogTexts();
+            }
+            liveHandler.postDelayed(this, 2000L);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -32,6 +52,9 @@ public class LogsActivity extends Activity {
         rawStatusDot = findViewById(R.id.raw_status_dot);
         rawStatusTitle = findViewById(R.id.raw_status_title);
         rawStatusDetails = findViewById(R.id.raw_status_details);
+        liveDot = findViewById(R.id.live_dot);
+        liveTitle = findViewById(R.id.live_title);
+        liveDetails = findViewById(R.id.live_details);
         Button share = findViewById(R.id.btn_share_log);
         Button clear = findViewById(R.id.btn_clear_log);
         Button close = findViewById(R.id.btn_close_log);
@@ -72,6 +95,14 @@ public class LogsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         loadLog();
+        liveHandler.removeCallbacks(liveRunnable);
+        liveHandler.postDelayed(liveRunnable, 2000L);
+    }
+
+    @Override
+    protected void onPause() {
+        liveHandler.removeCallbacks(liveRunnable);
+        super.onPause();
     }
 
     private String buildShareText() {
@@ -79,6 +110,9 @@ public class LogsActivity extends Activity {
         content.append("=== RAW DATA STATUS ===\n");
         content.append(rawStatusTitle.getText().toString()).append('\n');
         content.append(rawStatusDetails.getText().toString()).append('\n');
+        content.append("=== LIVE PROCESSING ===\n");
+        content.append(liveTitle.getText().toString()).append('\n');
+        content.append(liveDetails.getText().toString()).append('\n');
         content.append("=== BOLTZ LOG ===\n");
         content.append(logText.getText().toString());
         content.append("\n=== CRASH LOGS ===\n");
@@ -88,12 +122,42 @@ public class LogsActivity extends Activity {
 
     private void loadLog() {
         updateRawStatus();
+        updateLiveStatus();
+        loadLogTexts();
+    }
+
+    private void loadLogTexts() {
         logText.setText(BoltzLog.readAll(this));
 
         String crashLogs = BoltzLog.readDirectory(BlackBoxCore.getContext(), "crash_logs");
         crashLogText.setText(crashLogs == null || crashLogs.isEmpty()
                 ? "No crash logs yet."
                 : crashLogs);
+    }
+
+    private void updateLiveStatus() {
+        boolean enabled = BoltzSettings.isBgCaptureEnabled(this);
+        long lastRun = BoltzSettings.getLastBgRunTs(this);
+        setDot(liveDot, enabled ? Color.parseColor("#22C55E") : Color.parseColor("#888888"));
+        liveTitle.setText(enabled ? "Live background capture ON" : "Live background capture OFF");
+
+        long logSize = BoltzLog.getLogSize(this);
+        StringBuilder details = new StringBuilder();
+        details.append("Last background run: ").append(formatTime(lastRun)).append('\n');
+        details.append("Interval: 30s").append('\n');
+        details.append("Auto-refresh: while LOGS is open").append('\n');
+        details.append("Log size: ").append(logSize / 1024).append(" KB");
+        liveDetails.setText(details.toString());
+    }
+
+    private static void setDot(View dot, int color) {
+        if (dot == null) {
+            return;
+        }
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.OVAL);
+        drawable.setColor(color);
+        dot.setBackground(drawable);
     }
 
     private void updateRawStatus() {
@@ -119,10 +183,7 @@ public class LogsActivity extends Activity {
             title = "Last snapshot failed";
         }
 
-        GradientDrawable dot = new GradientDrawable();
-        dot.setShape(GradientDrawable.OVAL);
-        dot.setColor(dotColor);
-        rawStatusDot.setBackground(dot);
+        setDot(rawStatusDot, dotColor);
         rawStatusTitle.setText(title);
 
         StringBuilder details = new StringBuilder();

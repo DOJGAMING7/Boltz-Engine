@@ -220,20 +220,25 @@ public class MainActivity extends Activity {
 
     private AppEntry createFileEntry(Uri uri) {
         String displayName = queryDisplayName(uri);
+        long declaredSize = queryFileSize(uri);
+        BoltzLog.i(TAG, "createFileEntry name=" + displayName + " declaredSize=" + declaredSize);
         File tempFile = null;
         try {
             tempFile = new File(getCacheDir(), "picked_" + System.currentTimeMillis() + ".apk");
             try (InputStream input = getContentResolver().openInputStream(uri);
-                 OutputStream output = new FileOutputStream(tempFile)) {
+                 java.io.BufferedOutputStream output = new java.io.BufferedOutputStream(
+                         new FileOutputStream(tempFile))) {
                 if (input == null) {
                     return null;
                 }
-                byte[] buffer = new byte[8192];
+                byte[] buffer = new byte[65536];
                 int read;
                 while ((read = input.read(buffer)) != -1) {
                     output.write(buffer, 0, read);
                 }
             }
+            long copiedSize = tempFile.length();
+            BoltzLog.i(TAG, "createFileEntry copiedSize=" + copiedSize);
 
             PackageManager packageManager = getPackageManager();
             PackageInfo info = packageManager.getPackageArchiveInfo(tempFile.getAbsolutePath(), 0);
@@ -244,9 +249,13 @@ public class MainActivity extends Activity {
             String label = displayName;
             boolean split = false;
             if (info.applicationInfo != null) {
-                CharSequence loaded = info.applicationInfo.loadLabel(packageManager);
-                if (loaded != null && loaded.length() > 0) {
-                    label = loaded.toString();
+                // For very large APKs, avoid loadLabel() resource work; the
+                // file name is a safe label and avoids a heavy parse.
+                if (copiedSize <= 20L * 1024 * 1024) {
+                    CharSequence loaded = info.applicationInfo.loadLabel(packageManager);
+                    if (loaded != null && loaded.length() > 0) {
+                        label = loaded.toString();
+                    }
                 }
                 split = info.applicationInfo.splitSourceDirs != null
                         && info.applicationInfo.splitSourceDirs.length > 0;
@@ -257,6 +266,9 @@ public class MainActivity extends Activity {
 
             return new AppEntry(label, info.packageName, split,
                     AppEntry.SOURCE_FILE, uri.toString(), displayName);
+        } catch (OutOfMemoryError error) {
+            BoltzLog.e(TAG, "createFileEntry out of memory", error);
+            return null;
         } catch (Throwable error) {
             BoltzLog.e(TAG, "createFileEntry failed", error);
             return null;
@@ -266,6 +278,27 @@ public class MainActivity extends Activity {
                 tempFile.delete();
             }
         }
+    }
+
+    private long queryFileSize(Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri,
+                    new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) {
+                    return cursor.getLong(index);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Unknown size is fine.
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+        return -1L;
     }
 
     private String queryDisplayName(Uri uri) {

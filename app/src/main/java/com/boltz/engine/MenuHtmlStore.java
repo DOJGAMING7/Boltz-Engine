@@ -173,11 +173,15 @@ public final class MenuHtmlStore {
         return readHtml(globalFile(context));
     }
 
+    public static boolean hasHtml(File file) {
+        return file != null && file.exists() && file.length() > 0 && file.length() <= MAX_BYTES;
+    }
+
     public static String sourceForPackage(Context context, String packageName) {
-        if (readHtml(appFile(context, packageName)) != null) {
+        if (hasHtml(appFile(context, packageName))) {
             return "APP HTML";
         }
-        if (readHtml(globalFile(context)) != null) {
+        if (hasHtml(globalFile(context))) {
             return "GLOBAL HTML";
         }
         return "NATIVE";

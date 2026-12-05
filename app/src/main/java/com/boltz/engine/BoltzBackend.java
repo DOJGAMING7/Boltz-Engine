@@ -73,6 +73,10 @@ public final class BoltzBackend {
                             ? "Installed in Boltz: " + app.label
                             : "Install failed: " + (detail == null ? "unknown error" : detail);
                 }
+            } catch (OutOfMemoryError error) {
+                BoltzLog.e(IMPORT_TAG, "importApp out of memory for " + app.packageName, error);
+                success = false;
+                message = "Install failed: out of memory (large or heavy APK).";
             } catch (Throwable error) {
                 BoltzLog.e(IMPORT_TAG, "importApp failed for " + app.packageName, error);
                 success = false;
@@ -123,6 +127,10 @@ public final class BoltzBackend {
                     String procStatus = readProcessStatus(guestPid);
                     BoltzLog.i("MEMORY", "app=" + app.packageName + " pid=" + guestPid + " procStatus=" + procStatus);
                 }
+            } catch (OutOfMemoryError error) {
+                BoltzLog.e(LAUNCH_TAG, "Open out of memory for " + app.packageName, error);
+                success = false;
+                message = "Open failed: out of memory (large or heavy app).";
             } catch (Throwable error) {
                 BoltzLog.e(LAUNCH_TAG, "Open failed for " + app.packageName, error);
                 success = false;

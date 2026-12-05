@@ -296,6 +296,35 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
             </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="MENU HTML WEBVIEW"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Switch
+                    android:id="@+id/float_html_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="OFF = always use the native B menu. Turn OFF if MENU HTML crashes a guest app."
+                android:textColor="#888888"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- SELECTED APPS BOX -->
@@ -391,6 +420,62 @@
                     android:text="REMOVE"
                     android:textColor="#FFFFFF" />
             </LinearLayout>
+        </LinearLayout>
+
+        <!-- BACKGROUND PROCESSING BOX -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/box_border"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="BACKGROUND PROCESSING"
+                android:textColor="#888888"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Live raw capture every 30 seconds while a guest app is running. Each capture is logged (MEMORY) and sent to the Worker."
+                android:textColor="#BDBDBD"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="LIVE BACKGROUND CAPTURE"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Switch
+                    android:id="@+id/bg_process_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/bg_process_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Last background run: -"
+                android:textColor="#888888"
+                android:textSize="11sp" />
         </LinearLayout>
 
     </LinearLayout>

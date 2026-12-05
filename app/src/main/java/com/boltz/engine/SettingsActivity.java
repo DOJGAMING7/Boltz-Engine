@@ -22,7 +22,10 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * SETTINGS tab.
@@ -39,6 +42,9 @@ public class SettingsActivity extends Activity {
     private TextView status;
     private TextView response;
     private Switch masterSwitch;
+    private Switch htmlSwitch;
+    private Switch bgSwitch;
+    private TextView bgStatus;
     private LinearLayout selectedAppsContainer;
     private TextView globalHtmlStatus;
 
@@ -54,6 +60,9 @@ public class SettingsActivity extends Activity {
         status = findViewById(R.id.settings_status);
         response = findViewById(R.id.settings_response);
         masterSwitch = findViewById(R.id.float_master_switch);
+        htmlSwitch = findViewById(R.id.float_html_switch);
+        bgSwitch = findViewById(R.id.bg_process_switch);
+        bgStatus = findViewById(R.id.bg_process_status);
         selectedAppsContainer = findViewById(R.id.selected_apps_container);
         globalHtmlStatus = findViewById(R.id.global_html_status);
 
@@ -76,6 +85,8 @@ public class SettingsActivity extends Activity {
 
         suppressMasterListener = true;
         masterSwitch.setChecked(BoltzSettings.isFloatMasterEnabled(this));
+        htmlSwitch.setChecked(BoltzSettings.isMenuHtmlWebViewEnabled(this));
+        bgSwitch.setChecked(BoltzSettings.isBgCaptureEnabled(this));
         suppressMasterListener = false;
         masterSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (suppressMasterListener) {
@@ -84,6 +95,25 @@ public class SettingsActivity extends Activity {
             BoltzSettings.setFloatMasterEnabled(this, isChecked);
             BoltzLog.i(FLOAT_TAG, "master switch=" + isChecked);
             populateSelectedApps();
+        });
+        htmlSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressMasterListener) {
+                return;
+            }
+            BoltzSettings.setMenuHtmlWebViewEnabled(this, isChecked);
+            BoltzLog.i(FLOAT_TAG, "Menu HTML WebView enabled=" + isChecked);
+            Toast.makeText(this, isChecked ? "Menu HTML WebView ON" : "Menu HTML WebView OFF (native B only)",
+                    Toast.LENGTH_SHORT).show();
+        });
+        bgSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressMasterListener) {
+                return;
+            }
+            BoltzSettings.setBgCaptureEnabled(this, isChecked);
+            BoltzLog.i("BG", "live background capture=" + isChecked);
+            Toast.makeText(this, isChecked ? "Live background capture ON (30s)"
+                    : "Live background capture OFF", Toast.LENGTH_SHORT).show();
+            updateBgStatus();
         });
 
         findViewById(R.id.btn_upload_global_html).setOnClickListener(view ->
@@ -108,7 +138,14 @@ public class SettingsActivity extends Activity {
         if (masterSwitch != null) {
             masterSwitch.setChecked(BoltzSettings.isFloatMasterEnabled(this));
         }
+        if (htmlSwitch != null) {
+            htmlSwitch.setChecked(BoltzSettings.isMenuHtmlWebViewEnabled(this));
+        }
+        if (bgSwitch != null) {
+            bgSwitch.setChecked(BoltzSettings.isBgCaptureEnabled(this));
+        }
         suppressMasterListener = false;
+        updateBgStatus();
         updateGlobalHtmlStatus();
         populateSelectedApps();
     }
@@ -271,12 +308,24 @@ public class SettingsActivity extends Activity {
         }, "boltz-menu-html").start();
     }
 
+    private void updateBgStatus() {
+        if (bgStatus == null) {
+            return;
+        }
+        long ts = BoltzSettings.getLastBgRunTs(this);
+        String when = ts <= 0
+                ? "-"
+                : new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(ts));
+        bgStatus.setText("Last background run: " + when
+                + (BoltzSettings.isBgCaptureEnabled(this) ? "  •  ON (30s)" : "  •  OFF"));
+    }
+
     private void updateGlobalHtmlStatus() {
         if (globalHtmlStatus == null) {
             return;
         }
-        String html = MenuHtmlStore.readHtml(MenuHtmlStore.globalFile(this));
-        if (html == null) {
+        boolean hasGlobal = MenuHtmlStore.hasHtml(MenuHtmlStore.globalFile(this));
+        if (!hasGlobal) {
             globalHtmlStatus.setText("Current: Native B menu");
         } else {
             String name = BoltzSettings.getGlobalMenuHtmlName(this);

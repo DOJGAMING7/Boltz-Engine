@@ -31,6 +31,9 @@ public final class BoltzSettings {
     private static final String KEY_FLOAT_VERSION = "float_settings_version";
     private static final String KEY_MENU_HTML_GLOBAL_NAME = "menu_html_global_name";
     private static final String KEY_MENU_HTML_APP_PREFIX = "menu_html_pkg_";
+    private static final String KEY_MENU_HTML_WEBVIEW = "menu_html_webview_enabled";
+    private static final String KEY_BG_ENABLED = "bg_capture_enabled";
+    private static final String KEY_LAST_BG_RUN = "last_bg_run_ts";
 
     private BoltzSettings() {
     }
@@ -281,6 +284,53 @@ public final class BoltzSettings {
         }
         editor.apply();
         bumpFloatVersion(context);
+    }
+
+    public static boolean isMenuHtmlWebViewEnabled(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MENU_HTML_WEBVIEW, true);
+    }
+
+    public static void setMenuHtmlWebViewEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MENU_HTML_WEBVIEW, enabled)
+                .apply();
+        bumpFloatVersion(context);
+    }
+
+    public static boolean isBgCaptureEnabled(Context context) {
+        // File mirror first: visible immediately in the guest proxy process.
+        File marker = new File(context.getFilesDir(), "bg_capture_enabled.txt");
+        if (marker.exists()) {
+            return "1".equals(readSmallText(marker));
+        }
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BG_ENABLED, false);
+    }
+
+    public static void setBgCaptureEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_BG_ENABLED, enabled)
+                .apply();
+        writeSmallText(new File(context.getFilesDir(), "bg_capture_enabled.txt"),
+                enabled ? "1" : "0");
+    }
+
+    public static long getLastBgRunTs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_LAST_BG_RUN, 0L);
+    }
+
+    public static void saveLastBgRun(Context context) {
+        if (context == null) {
+            return;
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_LAST_BG_RUN, System.currentTimeMillis())
+                .apply();
     }
 
     /** Returns a normalized base URL (no trailing slash), or null if invalid. */

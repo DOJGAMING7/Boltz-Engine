@@ -3,6 +3,8 @@ package com.boltz.engine;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.os.Handler;
+import android.os.HandlerThread;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -176,6 +178,55 @@ public class BoltzApp extends Application {
             BoltzLog.i(TAG, "guest lifecycle callback registered");
         } catch (Throwable error) {
             BoltzLog.e(TAG, "guest lifecycle callback failed", error);
+        }
+
+        startBackgroundProcessing();
+    }
+
+    private HandlerThread bgThread;
+    private Handler bgHandler;
+
+    private final Runnable bgRunnable = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (BoltzSettings.isBgCaptureEnabled(getApplicationContext())) {
+                    int pid = BlackBoxCore.getAppPid();
+                    String pkg = BlackBoxCore.getAppPackageName();
+                    String hostPkg = null;
+                    try {
+                        hostPkg = BlackBoxCore.getHostPkg();
+                    } catch (Throwable ignored) {
+                        // Host package unknown in this process; treat as not guest.
+                    }
+                    if (pid > 0 && pkg != null && hostPkg != null && !hostPkg.equals(pkg)) {
+                        BoltzSettings.saveLastBgRun(getApplicationContext());
+                        BoltzLog.i("BG", "live capture pkg=" + pkg + " pid=" + pid);
+                        BoltzBackend.captureGuestMemoryAndSend(getApplicationContext());
+                    }
+                }
+            } catch (Throwable error) {
+                BoltzLog.e("BG", "background capture failed", error);
+            } finally {
+                if (bgHandler != null) {
+                    bgHandler.postDelayed(this, 30000L);
+                }
+            }
+        }
+    };
+
+    private void startBackgroundProcessing() {
+        try {
+            if (bgHandler != null) {
+                return;
+            }
+            bgThread = new HandlerThread("boltz-bg");
+            bgThread.start();
+            bgHandler = new Handler(bgThread.getLooper());
+            bgHandler.postDelayed(bgRunnable, 30000L);
+            BoltzLog.i(TAG, "background processing loop started");
+        } catch (Throwable error) {
+            BoltzLog.e(TAG, "background processing loop failed", error);
         }
     }
 

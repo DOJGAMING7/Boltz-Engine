@@ -40,6 +40,7 @@ public final class GuestFloatingIcon {
     private TextView icon;
     private LinearLayout menu;
     private View htmlView;
+    private boolean removed;
 
     private FrameLayout.LayoutParams iconParams;
     private boolean menuVisible;
@@ -87,12 +88,22 @@ public final class GuestFloatingIcon {
                 return false;
             }
             String guestPackage = activity.getPackageName();
+            if (!BoltzSettings.isMenuHtmlWebViewEnabled(hostContext)) {
+                BoltzLog.i(TAG, "Menu HTML WebView disabled in Settings, using native icon");
+                return false;
+            }
             String html = MenuHtmlStore.readBestHtml(hostContext, guestPackage);
             if (html == null || html.trim().isEmpty()) {
                 return false;
             }
+            if (html.length() > 500_000) {
+                BoltzLog.w(TAG, "Menu HTML too large to render safely chars=" + html.length()
+                        + ", using native icon");
+                return false;
+            }
 
-            WebView webView = new WebView(activity);
+            Context webContext = hostContext != null ? hostContext : activity;
+            WebView webView = new WebView(webContext);
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(false);
             settings.setAllowFileAccess(false);
@@ -355,13 +366,23 @@ public final class GuestFloatingIcon {
     }
 
     public void remove() {
+        if (removed) {
+            return;
+        }
+        removed = true;
         try {
+            if (htmlView != null) {
+                // Detach first. Never call WebView.destroy() while it is still
+                // attached, and never twice: that can crash the guest process.
+                container.removeView(htmlView);
+                if (htmlView instanceof WebView) {
+                    ((WebView) htmlView).stopLoading();
+                }
+                htmlView = null;
+            }
             ViewGroup parent = (ViewGroup) container.getParent();
             if (parent != null) {
                 parent.removeView(container);
-            }
-            if (htmlView instanceof WebView) {
-                ((WebView) htmlView).destroy();
             }
             BoltzLog.i(TAG, "floating icon removed");
         } catch (Throwable error) {
