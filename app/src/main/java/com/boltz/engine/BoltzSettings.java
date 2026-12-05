@@ -24,6 +24,8 @@ public final class BoltzSettings {
     private static final String KEY_LAST_STATE_CODE = "last_state_code";
     private static final String KEY_LAST_STATE_PACKAGE = "last_state_package";
     private static final String KEY_LAST_STATE_PID = "last_state_pid";
+    private static final String KEY_LAST_STATE_MAPS = "last_state_maps";
+    private static final String KEY_LAST_STATE_MEM = "last_state_mem";
     private static final String KEY_FLOAT_MASTER = "float_master_enabled";
     private static final String KEY_FLOAT_APPS = "float_enabled_packages";
     private static final String KEY_FLOAT_VERSION = "float_settings_version";
@@ -53,6 +55,12 @@ public final class BoltzSettings {
     /** Records the result of the last POST /state for the Logs raw-data light (Step 8E). */
     public static void saveLastStateResult(Context context, boolean success, int statusCode,
                                            String packageName, int pid) {
+        saveLastStateResult(context, success, statusCode, packageName, pid, -1, -1);
+    }
+
+    public static void saveLastStateResult(Context context, boolean success, int statusCode,
+                                           String packageName, int pid,
+                                           int mapsCount, int memoryCount) {
         if (context == null) {
             return;
         }
@@ -63,6 +71,8 @@ public final class BoltzSettings {
                 .putInt(KEY_LAST_STATE_CODE, statusCode)
                 .putString(KEY_LAST_STATE_PACKAGE, packageName == null ? "" : packageName)
                 .putInt(KEY_LAST_STATE_PID, pid)
+                .putInt(KEY_LAST_STATE_MAPS, mapsCount)
+                .putInt(KEY_LAST_STATE_MEM, memoryCount)
                 .apply();
     }
 
@@ -89,6 +99,16 @@ public final class BoltzSettings {
     public static int getLastStatePid(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_LAST_STATE_PID, -1);
+    }
+
+    public static int getLastStateMaps(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_LAST_STATE_MAPS, -1);
+    }
+
+    public static int getLastStateMem(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_LAST_STATE_MEM, -1);
     }
 
     // ---- Floating icon settings (Step 8D) ----

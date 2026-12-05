@@ -171,10 +171,15 @@ public final class BoltzBackend {
                 String workerUrl = BoltzSettings.getWorkerUrl(context);
                 final String snapshotPkg = pkg;
                 final int snapshotPid = guestPid;
+                final int mapsCount = payload.optJSONArray("maps") == null
+                        ? 0 : payload.optJSONArray("maps").length();
+                final int memCount = payload.optJSONArray("memory") == null
+                        ? 0 : payload.optJSONArray("memory").length();
                 BoltzWorker.postState(workerUrl, payload, (success, statusCode, body, message) -> {
                     BoltzLog.i("WORKER", "floating snapshot result success=" + success
                             + " code=" + statusCode + " " + message);
-                    BoltzSettings.saveLastStateResult(context, success, statusCode, snapshotPkg, snapshotPid);
+                    BoltzSettings.saveLastStateResult(
+                            context, success, statusCode, snapshotPkg, snapshotPid, mapsCount, memCount);
                 });
             } catch (Throwable error) {
                 BoltzLog.e("WORKER", "captureGuestMemoryAndSend failed", error);

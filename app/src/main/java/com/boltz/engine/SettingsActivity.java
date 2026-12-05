@@ -175,11 +175,15 @@ public class SettingsActivity extends Activity {
 
         setStatus("Sending test snapshot to " + normalized + "/state ...");
         response.setText("Waiting for Worker...");
+        final int mapsCount = payload.optJSONArray("maps") == null
+                ? 0 : payload.optJSONArray("maps").length();
+        final int memCount = payload.optJSONArray("memory") == null
+                ? 0 : payload.optJSONArray("memory").length();
         BoltzWorker.postState(normalized, payload, (success, statusCode, body, message) -> {
             setStatus(message);
             response.setText(body == null || body.trim().isEmpty() ? message : body.trim());
             BoltzSettings.saveLastStateResult(
-                    this, success, statusCode, getPackageName(), Process.myPid());
+                    this, success, statusCode, getPackageName(), Process.myPid(), mapsCount, memCount);
             BoltzLog.i(TAG, "user test snapshot result success=" + success
                     + " code=" + statusCode + " " + message);
         });
