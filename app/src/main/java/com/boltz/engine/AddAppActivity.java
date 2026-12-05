@@ -40,24 +40,31 @@ public class AddAppActivity extends Activity {
 
         status = findViewById(R.id.picker_status);
         title = findViewById(R.id.picker_title);
-        adapter = new PickerAppAdapter(this, phoneApps, app -> {
-            boolean added = AddedAppsStore.add(this, app);
-            if (added) {
-                adapter.markAdded(app);
-                status.setText("Added: " + app.label);
-                BoltzLog.i(TAG, "Added from phone: " + app.packageName);
-                Toast.makeText(this, "Added " + app.label, Toast.LENGTH_SHORT).show();
-            } else {
-                status.setText("Already added: " + app.label);
-            }
-        });
+        adapter = new PickerAppAdapter(this, phoneApps, this::addApp);
 
         ListView list = findViewById(R.id.picker_list);
         list.setAdapter(adapter);
+        // Fallback: tapping the row also adds the app, in case a row button tap is missed.
+        list.setOnItemClickListener((parent, view, position, id) -> addApp(phoneApps.get(position)));
 
         findViewById(R.id.btn_picker_back).setOnClickListener(view -> finish());
 
         loadPhoneApps();
+    }
+
+    private void addApp(AppEntry app) {
+        if (app == null) {
+            return;
+        }
+        boolean added = AddedAppsStore.add(this, app);
+        if (added) {
+            adapter.markAdded(app);
+            status.setText("Added: " + app.label);
+            BoltzLog.i(TAG, "Added from phone: " + app.packageName);
+            Toast.makeText(this, "Added " + app.label, Toast.LENGTH_SHORT).show();
+        } else {
+            status.setText("Already added: " + app.label);
+        }
     }
 
     private void loadPhoneApps() {

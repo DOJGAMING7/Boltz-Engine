@@ -3,9 +3,16 @@ package com.boltz.engine;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
+import java.util.HashSet;
+import java.util.Set;
 
-/** User settings persisted on-device. Step 8B: Worker URL only. */
+/** User settings persisted on-device: Worker URL, floating icon, MENU HTML. */
 public final class BoltzSettings {
     public static final String DEFAULT_WORKER_URL =
             "https://boltz-engine-test.sadiqsaifeexboxs.workers.dev";
@@ -17,6 +24,11 @@ public final class BoltzSettings {
     private static final String KEY_LAST_STATE_CODE = "last_state_code";
     private static final String KEY_LAST_STATE_PACKAGE = "last_state_package";
     private static final String KEY_LAST_STATE_PID = "last_state_pid";
+    private static final String KEY_FLOAT_MASTER = "float_master_enabled";
+    private static final String KEY_FLOAT_APPS = "float_enabled_packages";
+    private static final String KEY_FLOAT_VERSION = "float_settings_version";
+    private static final String KEY_MENU_HTML_GLOBAL_NAME = "menu_html_global_name";
+    private static final String KEY_MENU_HTML_APP_PREFIX = "menu_html_pkg_";
 
     private BoltzSettings() {
     }
@@ -77,6 +89,178 @@ public final class BoltzSettings {
     public static int getLastStatePid(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_LAST_STATE_PID, -1);
+    }
+
+    // ---- Floating icon settings (Step 8D) ----
+
+    public static boolean isFloatMasterEnabled(Context context) {
+        // File mirror is checked first: it is visible immediately in the
+        // guest proxy process, unlike the SharedPreferences in-memory cache.
+        File marker = floatMasterFile(context);
+        if (marker != null && marker.exists()) {
+            return "1".equals(readSmallText(marker));
+        }
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FLOAT_MASTER, true);
+    }
+
+    public static void setFloatMasterEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FLOAT_MASTER, enabled)
+                .apply();
+        writeSmallText(floatMasterFile(context), enabled ? "1" : "0");
+        bumpFloatVersion(context);
+    }
+
+    public static boolean isFloatEnabledForPackage(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        File marker = floatAllowedFile(context, packageName);
+        if (marker != null && marker.exists()) {
+            return true;
+        }
+        Set<String> enabled = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_FLOAT_APPS, new HashSet<>());
+        return enabled != null && enabled.contains(packageName);
+    }
+
+    public static void setFloatEnabledForPackage(Context context, String packageName, boolean enabled) {
+        if (packageName == null || packageName.isEmpty()) {
+            return;
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Set<String> copy = new HashSet<>(prefs.getStringSet(KEY_FLOAT_APPS, new HashSet<>()));
+        File marker = floatAllowedFile(context, packageName);
+        if (enabled) {
+            copy.add(packageName);
+            writeSmallText(marker, "1");
+        } else {
+            copy.remove(packageName);
+            if (marker != null) {
+                //noinspection ResultOfMethodCallIgnored
+                marker.delete();
+            }
+        }
+        prefs.edit().putStringSet(KEY_FLOAT_APPS, copy).apply();
+        bumpFloatVersion(context);
+    }
+
+    public static void removeFloatForPackage(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return;
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Set<String> copy = new HashSet<>(prefs.getStringSet(KEY_FLOAT_APPS, new HashSet<>()));
+        boolean changed = copy.remove(packageName);
+        File marker = floatAllowedFile(context, packageName);
+        if (marker != null && marker.exists()) {
+            changed = marker.delete() || changed;
+        }
+        if (changed) {
+            prefs.edit().putStringSet(KEY_FLOAT_APPS, copy).apply();
+            bumpFloatVersion(context);
+        }
+    }
+
+    private static File floatMasterFile(Context context) {
+        if (context == null) {
+            return null;
+        }
+        return new File(context.getFilesDir(), "float_master_enabled.txt");
+    }
+
+    private static File floatAllowedFile(Context context, String packageName) {
+        if (context == null || packageName == null) {
+            return null;
+        }
+        File dir = new File(context.getFilesDir(), "float_allowed");
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        String safe = packageName.replaceAll("[^A-Za-z0-9._-]", "_");
+        return new File(dir, safe + ".enabled");
+    }
+
+    private static String readSmallText(File file) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file)))) {
+            String line = reader.readLine();
+            return line == null ? "" : line.trim();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static void writeSmallText(File file, String value) {
+        if (file == null) {
+            return;
+        }
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            output.write(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+            // SharedPreferences mirror above still applies.
+        }
+    }
+
+    public static int getFloatSettingsVersion(Context context) {
+        if (context == null) {
+            return 0;
+        }
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_FLOAT_VERSION, 0);
+    }
+
+    private static void bumpFloatVersion(Context context) {
+        if (context == null) {
+            return;
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int next = prefs.getInt(KEY_FLOAT_VERSION, 0) + 1;
+        prefs.edit().putInt(KEY_FLOAT_VERSION, next).apply();
+    }
+
+    // ---- MENU HTML metadata (Step 8D) ----
+
+    public static String getGlobalMenuHtmlName(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_MENU_HTML_GLOBAL_NAME, null);
+    }
+
+    public static void setGlobalMenuHtmlName(Context context, String originalName) {
+        SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        if (originalName == null || originalName.isEmpty()) {
+            editor.remove(KEY_MENU_HTML_GLOBAL_NAME);
+        } else {
+            editor.putString(KEY_MENU_HTML_GLOBAL_NAME, originalName);
+        }
+        editor.apply();
+        bumpFloatVersion(context);
+    }
+
+    public static String getAppMenuHtmlName(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return null;
+        }
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_MENU_HTML_APP_PREFIX + packageName, null);
+    }
+
+    public static void setAppMenuHtmlName(Context context, String packageName, String originalName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return;
+        }
+        SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        String key = KEY_MENU_HTML_APP_PREFIX + packageName;
+        if (originalName == null || originalName.isEmpty()) {
+            editor.remove(key);
+        } else {
+            editor.putString(key, originalName);
+        }
+        editor.apply();
+        bumpFloatVersion(context);
     }
 
     /** Returns a normalized base URL (no trailing slash), or null if invalid. */

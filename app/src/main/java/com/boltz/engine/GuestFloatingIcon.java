@@ -3,11 +3,15 @@ package com.boltz.engine;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -15,20 +19,27 @@ import android.widget.TextView;
 /**
  * Draggable floating icon drawn INSIDE the VM-hosted guest window.
  *
- * It is attached with {@link Activity#addContentView(View, ViewGroup.LayoutParams)},
+ * Attached with {@link Activity#addContentView(View, ViewGroup.LayoutParams)},
  * so it never needs the "Display over other apps" (SYSTEM_ALERT_WINDOW) permission.
  *
- * - Drag to move.
- * - Tap to show/hide a small menu.
+ * Two modes:
+ *  - Native (default): draggable "B" icon, tap shows SNAPSHOT/LOGS/HIDE menu.
+ *  - MENU HTML (Step 8D): a WebView rendering the user-uploaded HTML file
+ *    (per-app file first, then the ALL APPS global file). JavaScript is OFF.
+ *    Links like <a href="boltz://snapshot"> trigger Boltz actions.
+ *    Any failure falls back to the native mode.
  */
 public final class GuestFloatingIcon {
     private static final String TAG = "FLOAT";
 
     private final Activity activity;
     private final Context hostContext;
+    private final int settingsVersion;
     private final FrameLayout container;
-    private final TextView icon;
-    private final LinearLayout menu;
+
+    private TextView icon;
+    private LinearLayout menu;
+    private View htmlView;
 
     private FrameLayout.LayoutParams iconParams;
     private boolean menuVisible;
@@ -46,6 +57,9 @@ public final class GuestFloatingIcon {
     public GuestFloatingIcon(Activity activity, Context hostContext) {
         this.activity = activity;
         this.hostContext = hostContext;
+        this.settingsVersion = hostContext == null
+                ? 0
+                : BoltzSettings.getFloatSettingsVersion(hostContext);
 
         container = new FrameLayout(activity);
         container.setLayoutParams(new FrameLayout.LayoutParams(
@@ -54,13 +68,149 @@ public final class GuestFloatingIcon {
         container.setClickable(false);
         container.setFocusable(false);
 
+        if (!buildHtmlWidget()) {
+            buildNativeWidget();
+        }
+
+        activity.addContentView(container, container.getLayoutParams());
+        BoltzLog.i(TAG, "floating icon added act=" + activity.getClass().getName()
+                + " mode=" + (htmlView != null ? "html" : "native"));
+    }
+
+    public boolean matchesSettingsVersion(int version) {
+        return settingsVersion == version;
+    }
+
+    private boolean buildHtmlWidget() {
+        try {
+            if (hostContext == null) {
+                return false;
+            }
+            String guestPackage = activity.getPackageName();
+            String html = MenuHtmlStore.readBestHtml(hostContext, guestPackage);
+            if (html == null || html.trim().isEmpty()) {
+                return false;
+            }
+
+            WebView webView = new WebView(activity);
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(false);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setDomStorageEnabled(false);
+            settings.setDatabaseEnabled(false);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            settings.setSupportZoom(false);
+            settings.setBuiltInZoomControls(false);
+            settings.setDisplayZoomControls(false);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+            try {
+                settings.setBlockNetworkLoads(true);
+            } catch (Throwable ignored) {
+                // Older/alternate WebView builds may not expose this.
+            }
+            webView.setBackgroundColor(Color.TRANSPARENT);
+            webView.setFocusable(false);
+            webView.setFocusableInTouchMode(false);
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    handleBoltzUrl(url);
+                    return true;
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (request == null || request.getUrl() == null) {
+                        return true;
+                    }
+                    handleBoltzUrl(request.getUrl().toString());
+                    return true;
+                }
+            });
+
+            int width = dp(260);
+            int height = dp(360);
+            iconParams = new FrameLayout.LayoutParams(width, height);
+            iconParams.gravity = Gravity.TOP | Gravity.START;
+            iconParams.leftMargin = dp(16);
+            iconParams.topMargin = dp(80);
+            webView.setLayoutParams(iconParams);
+            webView.setOnTouchListener((v, event) -> handleHtmlTouch(event, webView));
+            htmlView = webView;
+            container.addView(webView, iconParams);
+
+            webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+            BoltzLog.i(TAG, "Menu HTML shown pkg=" + guestPackage
+                    + " source=" + MenuHtmlStore.sourceForPackage(hostContext, guestPackage));
+            return true;
+        } catch (Throwable error) {
+            BoltzLog.e(TAG, "Menu HTML failed, falling back to native icon", error);
+            htmlView = null;
+            return false;
+        }
+    }
+
+    private void handleBoltzUrl(String url) {
+        try {
+            Uri uri = Uri.parse(url);
+            if (uri == null || !"boltz".equalsIgnoreCase(uri.getScheme())) {
+                return;
+            }
+            String action = uri.getHost();
+            BoltzLog.i(TAG, "html action=" + action);
+            if ("snapshot".equalsIgnoreCase(action)) {
+                BoltzBackend.captureGuestMemoryAndSend(hostContext != null ? hostContext : activity);
+            } else if ("logs".equalsIgnoreCase(action)) {
+                BoltzBackend.captureGuestMemory();
+            } else if ("hide".equalsIgnoreCase(action) || "close".equalsIgnoreCase(action)) {
+                remove();
+            }
+        } catch (Throwable error) {
+            BoltzLog.w(TAG, "html action failed: " + error.getMessage());
+        }
+    }
+
+    private boolean handleHtmlTouch(MotionEvent event, View view) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = event.getRawX();
+                downY = event.getRawY();
+                startX = iconParams.leftMargin;
+                startY = iconParams.topMargin;
+                dragging = false;
+                return false;
+            case MotionEvent.ACTION_MOVE:
+                float dx = event.getRawX() - downX;
+                float dy = event.getRawY() - downY;
+                if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                    dragging = true;
+                }
+                if (dragging) {
+                    iconParams.leftMargin = clamp((int) (startX + dx), 0, maxX());
+                    iconParams.topMargin = clamp((int) (startY + dy), 0, maxY());
+                    container.updateViewLayout(view, iconParams);
+                    return true;
+                }
+                return false;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                boolean wasDragging = dragging;
+                dragging = false;
+                return wasDragging;
+            default:
+                return false;
+        }
+    }
+
+    private void buildNativeWidget() {
         icon = new TextView(activity);
         icon.setText("B");
         icon.setTextColor(Color.WHITE);
         icon.setGravity(Gravity.CENTER);
-        icon.setBackgroundColor(0xCC000000); // semi-transparent black
+        icon.setBackgroundColor(0xCC000000);
         int size = dp(46);
-        icon.setLayoutParams(new FrameLayout.LayoutParams(size, size));
         icon.setElevation(dp(4));
 
         iconParams = new FrameLayout.LayoutParams(size, size);
@@ -79,24 +229,13 @@ public final class GuestFloatingIcon {
         menuParams.topMargin = dp(80) + size + dp(6);
         container.addView(menu, menuParams);
 
-        icon.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                return handleIconTouch(event);
-            }
-        });
-
-        // Make the container non-interactive except for its children.
-        container.setOnTouchListener(null);
-
-        activity.addContentView(container, container.getLayoutParams());
-        BoltzLog.i(TAG, "floating icon added act=" + activity.getClass().getName());
+        icon.setOnTouchListener((v, event) -> handleIconTouch(event));
     }
 
     private LinearLayout buildMenu() {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(0xF0000000); // near-opaque black
+        panel.setBackgroundColor(0xF0000000);
         int pad = dp(6);
         panel.setPadding(pad, pad, pad, pad);
         panel.setElevation(dp(6));
@@ -155,6 +294,7 @@ public final class GuestFloatingIcon {
                 if (!dragging) {
                     setMenuVisible(!menuVisible);
                 }
+                dragging = false;
                 return true;
             default:
                 return false;
@@ -162,6 +302,9 @@ public final class GuestFloatingIcon {
     }
 
     private void updateMenuAnchor() {
+        if (menu == null || icon == null) {
+            return;
+        }
         FrameLayout.LayoutParams menuParams =
                 (FrameLayout.LayoutParams) menu.getLayoutParams();
         menuParams.leftMargin = iconParams.leftMargin;
@@ -170,19 +313,34 @@ public final class GuestFloatingIcon {
     }
 
     private void setMenuVisible(boolean visible) {
+        if (menu == null) {
+            return;
+        }
         menuVisible = visible;
         menu.setVisibility(visible ? View.VISIBLE : View.GONE);
         updateMenuAnchor();
     }
 
+    private View draggableView() {
+        return htmlView != null ? htmlView : icon;
+    }
+
     private int maxX() {
-        int width = container.getWidth() > 0 ? container.getWidth() : activity.getResources().getDisplayMetrics().widthPixels;
-        return Math.max(0, width - icon.getWidth() - dp(4));
+        int width = container.getWidth() > 0
+                ? container.getWidth()
+                : activity.getResources().getDisplayMetrics().widthPixels;
+        View view = draggableView();
+        int viewWidth = view == null ? 0 : view.getWidth();
+        return Math.max(0, width - viewWidth - dp(4));
     }
 
     private int maxY() {
-        int height = container.getHeight() > 0 ? container.getHeight() : activity.getResources().getDisplayMetrics().heightPixels;
-        return Math.max(0, height - icon.getHeight() - dp(4));
+        int height = container.getHeight() > 0
+                ? container.getHeight()
+                : activity.getResources().getDisplayMetrics().heightPixels;
+        View view = draggableView();
+        int viewHeight = view == null ? 0 : view.getHeight();
+        return Math.max(0, height - viewHeight - dp(4));
     }
 
     private static int clamp(int value, int min, int max) {
@@ -201,6 +359,9 @@ public final class GuestFloatingIcon {
             ViewGroup parent = (ViewGroup) container.getParent();
             if (parent != null) {
                 parent.removeView(container);
+            }
+            if (htmlView instanceof WebView) {
+                ((WebView) htmlView).destroy();
             }
             BoltzLog.i(TAG, "floating icon removed");
         } catch (Throwable error) {

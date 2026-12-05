@@ -89,15 +89,37 @@ public class BoltzApp extends Application {
         }
         try {
             String hostPkg = BlackBoxCore.getHostPkg();
-            if (hostPkg != null && hostPkg.equals(activity.getPackageName())) {
+            String guestPackage = activity.getPackageName();
+            if (hostPkg != null && hostPkg.equals(guestPackage)) {
                 // Never draw the icon on the Boltz host's own screen.
                 return;
             }
-            if (floatingIcons.containsKey(activity)) {
+
+            boolean master = BoltzSettings.isFloatMasterEnabled(this);
+            boolean allowed = BoltzSettings.isFloatEnabledForPackage(this, guestPackage);
+            if (!master || !allowed) {
+                GuestFloatingIcon existing = floatingIcons.remove(activity);
+                if (existing != null) {
+                    existing.remove();
+                }
+                BoltzLog.i("FLOAT", "skipped pkg=" + guestPackage
+                        + " master=" + master + " allowed=" + allowed);
                 return;
             }
+
+            int version = BoltzSettings.getFloatSettingsVersion(this);
+            GuestFloatingIcon existing = floatingIcons.get(activity);
+            if (existing != null) {
+                if (existing.matchesSettingsVersion(version)) {
+                    return;
+                }
+                existing.remove();
+                floatingIcons.remove(activity);
+            }
+
             floatingIcons.put(activity, new GuestFloatingIcon(activity, this));
-            BoltzLog.i("FLOAT", "attached to " + activity.getClass().getName());
+            BoltzLog.i("FLOAT", "attached to " + activity.getClass().getName()
+                    + " pkg=" + guestPackage);
         } catch (Throwable error) {
             BoltzLog.e("FLOAT", "attach failed", error);
         }

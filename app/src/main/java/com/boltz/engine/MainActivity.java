@@ -154,6 +154,9 @@ public class MainActivity extends Activity {
 
     private void removeApp(AppEntry app) {
         AddedAppsStore.remove(this, app);
+        MenuHtmlStore.deleteApp(this, app.packageName);
+        BoltzSettings.setAppMenuHtmlName(this, app.packageName, null);
+        BoltzSettings.removeFloatForPackage(this, app.packageName);
         apps.remove(app);
         adapter.notifyDataSetChanged();
         updateHomeUi();
