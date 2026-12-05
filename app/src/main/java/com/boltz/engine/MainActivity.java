@@ -70,10 +70,8 @@ public class MainActivity extends Activity {
                 setStatus("You are on the APPS tab."));
         findViewById(R.id.tab_logs).setOnClickListener(view ->
                 startActivity(new Intent(this, LogsActivity.class)));
-        findViewById(R.id.tab_settings).setOnClickListener(view -> {
-            setStatus("SETTINGS page arrives in Step 8B.");
-            BoltzLog.i(TAG, "Settings tab tapped (Step 8B pending)");
-        });
+        findViewById(R.id.tab_settings).setOnClickListener(view ->
+                startActivity(new Intent(this, SettingsActivity.class)));
 
         findViewById(R.id.btn_add_phone).setOnClickListener(view ->
                 startActivity(new Intent(this, AddAppActivity.class)));

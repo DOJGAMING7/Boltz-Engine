@@ -6,6 +6,8 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".BoltzApp"
         android:allowBackup="true"
@@ -27,6 +29,10 @@
 
         <activity
             android:name=".AddAppActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".SettingsActivity"
             android:exported="false" />
     </application>
 </manifest>
