@@ -1,11 +1,13 @@
 package top.niunaijun.blackbox.fake.delegate;
 
+import android.app.IBinderSession;
 import android.app.IServiceConnection;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.IBinder;
 import android.os.RemoteException;
 
+import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -53,11 +55,66 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
         connected(name, service, false);
     }
 
+    /**
+     * Android 15+ / Android 17 framework signature:
+     * connected(ComponentName, IBinder, IBinderSession, boolean).
+     * The framework IServiceConnection$Stub.onTransact dispatches to this
+     * method on new Android versions. Without it, calls fail with
+     * AbstractMethodError as soon as a guest app binds a service.
+     * (No @Override: the compile-time bundled AIDL stub only declares the
+     * old 2-arg method, but at runtime the bootclasspath Stub is used.)
+     */
+    public void connected(ComponentName name, IBinder service, IBinderSession session, boolean dead)
+            throws RemoteException {
+        if (invokeFrameworkConnected(service, session, dead)) {
+            return;
+        }
+        connected(name, service, dead);
+    }
+
     public void connected(ComponentName name, IBinder service, boolean dead) throws RemoteException {
+        if (invokeFrameworkConnected(service, null, dead)) {
+            return;
+        }
         if (BuildCompat.isOreo()) {
-            BRIServiceConnectionO.get(mConn).connected(mComponentName, service, dead);
-        } else {
+            try {
+                BRIServiceConnectionO.get(mConn).connected(mComponentName, service, dead);
+                return;
+            } catch (Throwable ignored) {
+                // Newer framework: fall through to the 2-arg call below.
+            }
+        }
+        try {
             mConn.connected(name, service);
+        } catch (Throwable ignored) {
+            // Newer framework removed the 2-arg method; reflective call above
+            // is the supported path. Never crash the guest for this.
+        }
+    }
+
+    private boolean invokeFrameworkConnected(IBinder service, IBinderSession session, boolean dead) {
+        try {
+            Method method = null;
+            try {
+                method = mConn.getClass().getMethod("connected",
+                        ComponentName.class, IBinder.class, IBinderSession.class, boolean.class);
+            } catch (NoSuchMethodException ignored) {
+                for (Method candidate : mConn.getClass().getMethods()) {
+                    if ("connected".equals(candidate.getName())
+                            && candidate.getParameterTypes().length == 4) {
+                        method = candidate;
+                        break;
+                    }
+                }
+            }
+            if (method == null) {
+                return false;
+            }
+            method.setAccessible(true);
+            method.invoke(mConn, mComponentName, service, session, dead);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 }
